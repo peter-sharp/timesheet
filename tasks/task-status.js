@@ -1,6 +1,6 @@
 // Small icons used inside the dialog option chips
 const STATUS_ICONS = {
-    'in-progress': `<svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><polyline points="3,1 13,8 3,15 3,1" style="fill:white;stroke:white;stroke-width:1;stroke-linecap:round;stroke-linejoin:round" /></svg>`,
+    'in-progress': `<svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><polyline points="4,2 13,8 4,13 4,2" style="fill:white;stroke:white;stroke-width:1;stroke-linecap:round;stroke-linejoin:round" /></svg>`,
     'on-hold': `<svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="4" height="12" rx="1" style="fill:white" /><rect x="10" y="2" width="4" height="12" rx="1" style="fill:white" /></svg>`,
     'complete': `<svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><polyline points="1.5 6 4.5 9 10.5 1" style="stroke:white;fill:transparent;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.5" /></svg>`,
     'not-started': '',
@@ -8,7 +8,7 @@ const STATUS_ICONS = {
 
 // Larger icons rendered inside the main status-box
 const STATUS_BOX_ICONS = {
-    'in-progress': `<svg width="1.2em" height="1.2em" viewBox="0 0 16 16" aria-hidden="true"><polyline points="3,1 13,8 3,15 3,1" style="fill:white;stroke:white;stroke-width:1;stroke-linecap:round;stroke-linejoin:round" /></svg>`,
+    'in-progress': `<svg width="1.2em" height="1.2em" viewBox="0 0 16 16" aria-hidden="true"><polyline points="4,2 13,8 4,13 4,2" style="fill:white;stroke:white;stroke-width:1;stroke-linecap:round;stroke-linejoin:round" /></svg>`,
     'on-hold': `<svg width="1.2em" height="1.2em" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="4" height="12" rx="1" style="fill:white" /><rect x="10" y="2" width="4" height="12" rx="1" style="fill:white" /></svg>`,
     'complete': `<svg class="check-icon" width="1.2em" height="1.2em" viewBox="0 0 16 16" aria-hidden="true"><polyline class="check-stroke" points="1.5 6 4.5 9 10.5 1" style="stroke:white;fill:transparent;stroke-linecap:round;stroke-linejoin:round;stroke-width:2" /></svg>`,
     'not-started': '',
