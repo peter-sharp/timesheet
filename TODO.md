@@ -123,6 +123,12 @@ other line in todo.txt, and the idle write could race ahead of the inbound read.
 - `hash-router.js` resolves sub-routes (`#task/X` → section `#task`); unknown hashes fall back to default.
 - Possible follow-ups: rename exid (needs entry re-keying), edit archived tasks from search results.
 
+### ✅ Stats page: average hours per day (v1.29.0)
+
+- Totals table gains an "Avg / Day" column for week and month (e.g. `8.5 h/day`).
+- Average = workday hours / workdays with logged time (days off don't drag it down).
+- `weeklyStats`/`monthlyStats` carry `averageHoursPerDay` and `daysWorked`; tests in `tests/average-hours.test.js`.
+
 ### ✅ Stats page: 12-month trend chart (v1.24.0)
 
 - New `monthlyTrend` signal (built in `handleLoadStats` via `buildMonthlyTrend`): tasks completed,

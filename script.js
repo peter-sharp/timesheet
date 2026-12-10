@@ -19,7 +19,7 @@ import { offsetHue, hexToHsla } from "./utils/colorUtils.js";
 import store from "./timesheetStore.js";
 import { effect } from "./utils/Signal.js";
 
-const APP_VERSION = "1.28.1";
+const APP_VERSION = "1.29.0";
 
 (async () => {
     // Register service worker

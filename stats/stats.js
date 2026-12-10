@@ -25,6 +25,7 @@ template.innerHTML = /*html*/`
                 <tr>
                     <th></th>
                     <th>Hours</th>
+                    <th>Avg / Day</th>
                     <th>Tasks Completed</th>
                 </tr>
             </thead>
@@ -32,16 +33,18 @@ template.innerHTML = /*html*/`
                 <tr>
                     <th>This Week</th>
                     <td><output name="weeklyHours">—</output></td>
+                    <td><output name="weeklyAvgHours">—</output></td>
                     <td><output name="weeklyTasks">—</output></td>
                 </tr>
                 <tr>
                     <th>This Month</th>
                     <td><output name="monthlyHours">—</output></td>
+                    <td><output name="monthlyAvgHours">—</output></td>
                     <td><output name="monthlyTasks">—</output></td>
                 </tr>
                 <tr>
                     <th>Estimates Met</th>
-                    <td colspan="2">
+                    <td colspan="3">
                         Week <output name="weeklyEstimatesMet">—</output> ·
                         Month <output name="monthlyEstimatesMet">—</output>
                     </td>
@@ -49,6 +52,7 @@ template.innerHTML = /*html*/`
                 <tr>
                     <th>Gaps (Month)</th>
                     <td><output name="monthlyGapHours">—</output></td>
+                    <td>—</td>
                     <td>—</td>
                 </tr>
             </tbody>
@@ -251,6 +255,8 @@ customElements.define('stats-page', class extends HTMLElement {
         this.#out('weeklyHours',    weekly.hours  != null ? `${weekly.hours} h`   : '—');
         this.#out('weeklyTasks',    weekly.tasksCompleted  != null ? weekly.tasksCompleted  : '—');
         this.#out('monthlyHours',   monthly.hours != null ? `${monthly.hours} h`  : '—');
+        this.#out('weeklyAvgHours',  weekly.averageHoursPerDay  != null ? `${weekly.averageHoursPerDay} h/day`  : '—');
+        this.#out('monthlyAvgHours', monthly.averageHoursPerDay != null ? `${monthly.averageHoursPerDay} h/day` : '—');
         this.#out('monthlyTasks',   monthly.tasksCompleted != null ? monthly.tasksCompleted : '—');
         this.#out('weeklyEstimatesMet',  this.#estimateRate(weekly));
         this.#out('monthlyEstimatesMet', this.#estimateRate(monthly));
