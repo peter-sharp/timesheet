@@ -1341,6 +1341,16 @@ customElements.define('app-context', class extends HTMLElement {
             const weeklyHours = Math.round(sumHours(workdayWeekEntries) * 10) / 10;
             const weeklyTasksDone = workdayCompletedWeekTasks.length;
 
+            // Running average hours per day: total / workdays that have logged time
+            const dailyAverage = (entries) => {
+                const daysWorked = new Set(entries
+                    .filter(e => e.start && e.end)
+                    .map(e => new Date(e.start).toDateString())).size;
+                const averageHoursPerDay = daysWorked
+                    ? Math.round(sumHours(entries) / daysWorked * 10) / 10 : 0;
+                return { daysWorked, averageHoursPerDay };
+            };
+
             // Count workdays in month
             let workdaysInMonth = 0;
             for (let d = 1; d <= daysInMonth; d++) {
@@ -1398,6 +1408,7 @@ customElements.define('app-context', class extends HTMLElement {
 
             this.weeklyStats.value = {
                 hours: weeklyHours,
+                ...dailyAverage(workdayWeekEntries),
                 tasksCompleted: weeklyTasksDone,
                 estimatesMet: countEstimatesMet(workdayCompletedWeekTasks),
                 weekOffset,
@@ -1406,6 +1417,7 @@ customElements.define('app-context', class extends HTMLElement {
             };
             this.monthlyStats.value = {
                 hours: monthlyHours,
+                ...dailyAverage(workdayMonthEntries),
                 tasksCompleted: monthlyTasksDone,
                 estimatesMet: countEstimatesMet(workdayCompletedTasks),
                 dailyEstimateRate,
