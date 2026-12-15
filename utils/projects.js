@@ -85,7 +85,9 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
             done: members.filter(isComplete).length,
             estimate: members.reduce((sum, t) => sum + taskEstimate(t), 0),
             hours: members.reduce((sum, t) => sum + (hoursByExid[t.exid] || 0), 0)
-                + (task ? hoursByExid[task.exid] || 0 : 0)
+                + (task ? hoursByExid[task.exid] || 0 : 0),
+            // Time logged on the project-task itself, not yet moved to a member task
+            uncategorized: task ? hoursByExid[task.exid] || 0 : 0
         };
         const sum = (key) => children.reduce((total, c) => total + c[key], own[key]);
         const entryDates = [...members, ...(task ? [task] : [])].map(t => lastEntryByExid[t.exid])
@@ -106,6 +108,7 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
             progress: count ? done / count : 0,
             estimate: sum('estimate'),
             hours: sum('hours'),
+            uncategorized: sum('uncategorized'),
             lastEntry: entryDates.length ? new Date(Math.max(...entryDates)) : null,
             due: task?.due
                 || latest([...members.map(t => t.due), ...children.map(c => c.due)])

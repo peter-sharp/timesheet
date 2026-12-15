@@ -2,6 +2,20 @@
 
 ## Features Implemented
 
+### ✅ Uncategorized project time (v1.33.0)
+
+- `buildProjects` adds `uncategorized` (hours on the project-task itself, rolled up from children); `hours` unchanged.
+  `loadProjects` merges today's in-memory entries over DB copies.
+- New `projectEntries` signal + `loadProjectEntries({ exid })` (read-only) and `reassignEntry({ id, task })`: today's
+  entries update in memory and persist; older ones via `db.updateEntry`; then past totals, projects and the list reload.
+- Project detail: hours shows the split, **Uncategorized time** section (per-entry "Move to task" select of member
+  tasks), **Start/Stop project timer** (`startTask` now pulls a task off today's list onto it first). Reloads on
+  `entries` changes while open.
+- Timeline: `#entryTasks` datalist restored on the new-entry and entry task fields (removed in 2b7e76f; the task-list
+  search doesn't serve these fields): today's tasks, recent, then project-tasks.
+- Follow-ups: historical day sections already loaded on the tasks/timeline pages keep stale per-task totals after an
+  older entry is moved (until reloaded); splitting one entry across tasks isn't supported.
+
 ### ✅ Project-tasks are the only source of project data (v1.32.0, DB v11)
 
 - A project-task is marked explicitly: `metadata.type = 'project'` (`type:project` in todo.txt; round-trips as
@@ -27,8 +41,7 @@
   in search (project-tasks excluded from Today/Archived results). **Use project** fills/appends the add form's Project field.
 - `addTask` takes a `project` field value (`parseProjectInput`), merged with `+tags` in the raw text.
 - Search Today section no longer uses `CSS.escape` (missing in JSDOM).
-- Next (planned): commit 3 — uncategorized time (project-task's own entries) shown split in project totals, entries
-  reassignable on the project page and timeline (task datalist restored), play button on the project page.
+- ✅ Uncategorized time: see v1.33.0.
 
 ### ✅ Multiple projects per task & default project due date (v1.30.0)
 

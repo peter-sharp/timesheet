@@ -112,6 +112,9 @@
 .project-card progress, .project-detail progress { width: 100%; height: 6px; accent-color: var(--color-success); }
 .project-card__children { font-size: 0.85em; padding-left: var(--space-3); border-left: 1px solid var(--color-text-muted); }
 .project-detail__task--done { text-decoration: line-through; color: var(--color-text-muted); }
+.project-detail__timer { gap: var(--space-3, 0.5rem); }
+.project-detail__entry { flex-wrap: wrap; justify-content: space-between; gap: var(--space-3, 0.5rem); align-items: center; }
+.project-detail__entry select { max-width: 100%; }
 html {
   font-size: 112.5%;
   width: 100%;
