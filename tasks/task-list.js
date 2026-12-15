@@ -20,6 +20,7 @@ import { playTripleBeep } from "../media.js";
 import formatPrice from "../utils/formatPrice.js";
 import getNetIncome from "../utils/getNetIncome.js";
 import round1dp from "../utils/round1dp.js";
+import { taskProjects } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
 
 const template = document.createElement("template");
@@ -515,7 +516,7 @@ class TaskList extends HTMLElement {
       if (!t || !t.exid) return false;
       return t.description?.toLowerCase().includes(q) ||
         String(t.exid)?.toLowerCase().includes(q) ||
-        t.project?.toLowerCase().includes(q) ||
+        taskProjects(t).some(p => p.toLowerCase().includes(q)) ||
         t.context?.toLowerCase().includes(q) ||
         t.client?.toLowerCase().includes(q);
     });
@@ -563,7 +564,7 @@ class TaskList extends HTMLElement {
         const details = document.createElement('p');
         details.className = 'task-item__details opacity50';
         details.append(this.highlightMatch(task.exid ?? '', query));
-        if (task.project) details.append(document.createTextNode(` +${task.project.replace(/_/g, ' ')}`));
+        if (taskProjects(task).length) details.append(document.createTextNode(` ${taskProjects(task).map(p => `+${p.replace(/_/g, ' ')}`).join(' ')}`));
         if (task.context) details.append(document.createTextNode(` @${task.context}`));
         if (task.client) details.append(document.createTextNode(` client:${task.client}`));
         desc.append(details);
@@ -654,9 +655,10 @@ class TaskList extends HTMLElement {
 
   renderTask(
     item,
-    {
+    task
+  ) {
+    const {
       exid,
-      project = "",
       context = "",
       client = "",
       due = "",
@@ -667,13 +669,12 @@ class TaskList extends HTMLElement {
       complete = false,
       status = null,
       priority = "",
-    }
-  ) {
+    } = task;
     item.dataset.exid = exid;
     const taskStatusEl = item.querySelector("task-status");
     taskStatusEl.setAttribute("status", status || (complete ? "complete" : "not-started"));
     item.querySelector("[data-task]").innerText = exid;
-    item.querySelector("[data-project]").innerText = project ? `+${project.replace(/_/g, ' ')}` : '';
+    item.querySelector("[data-project]").innerText = taskProjects(task).map(p => `+${p.replace(/_/g, ' ')}`).join(' ');
     item.querySelector("[data-context]").innerText = context ? `@${context}` : '';
     item.querySelector("[data-client]").innerText = client ? `client:${client}` : '';
     item.querySelector("[data-due]").innerText = due ? `due:${due}` : '';
@@ -777,9 +778,7 @@ class TaskList extends HTMLElement {
       }
 
       item.querySelector("[data-task]").textContent = task.exid || "";
-      item.querySelector("[data-project]").textContent = task.project
-        ? `+${task.project.replace(/_/g, " ")}`
-        : "";
+      item.querySelector("[data-project]").textContent = taskProjects(task).map(p => `+${p.replace(/_/g, ' ')}`).join(' ');
       item.querySelector("[data-client]").textContent = task.client
         ? `client:${task.client}`
         : "";

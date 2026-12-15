@@ -38,7 +38,7 @@ test.describe('Todo.txt Format Conversion', () => {
     });
     expect(result.exid).toBe('T001');
     expect(result.description).toBe('Build login page');
-    expect(result.project).toBe('website');
+    expect(result.projects).toEqual(['website']);
     expect(result.client).toBe('acme');
     expect(result.complete).toBe(false);
   });
@@ -50,7 +50,7 @@ test.describe('Todo.txt Format Conversion', () => {
     });
     expect(result.exid).toBeUndefined();
     expect(result.description).toBe('Just a plain task description');
-    expect(result.project).toBe('');
+    expect(result.projects).toEqual([]);
     expect(result.client).toBe('');
     expect(result.complete).toBe(false);
   });
@@ -62,7 +62,7 @@ test.describe('Todo.txt Format Conversion', () => {
     });
     expect(result.exid).toBe('T003');
     expect(result.description).toBe('Done task');
-    expect(result.project).toBe('proj');
+    expect(result.projects).toEqual(['proj']);
     expect(result.client).toBe('cli');
     expect(result.complete).toBe(true);
     expect(result.completedDate).toBe('2026-02-08');
@@ -111,7 +111,7 @@ test.describe('Todo.txt Format Conversion', () => {
     });
     expect(result.parsed.exid).toBe('RT1');
     expect(result.parsed.description).toBe('Round trip test');
-    expect(result.parsed.project).toBe('myproj');
+    expect(result.parsed.projects).toEqual(['myproj']);
     expect(result.parsed.client).toBe('mycli');
     expect(result.parsed.complete).toBe(false);
   });

@@ -1,4 +1,5 @@
 import extract from './utils/extract.js';
+import { taskProjects, extractProjects } from './utils/projects.js';
 
 const COMPLETION_RE = /^x\s+(\d{4}-\d{2}-\d{2})\s+/;
 // todo.txt priority: a single uppercase letter in parentheses at the start of an incomplete task
@@ -20,7 +21,7 @@ export function taskToLine(task) {
     }
     if (task.exid) parts.push(`#${task.exid}`);
     if (task.description) parts.push(task.description);
-    if (task.project) parts.push(`+${task.project}`);
+    parts.push(...taskProjects(task).map(tag => `+${tag}`));
     if (task.context) parts.push(`@${task.context}`);
     if (task.client) parts.push(`client:${task.client}`);
     if (task.due) parts.push(`due:${task.due}`);
@@ -77,9 +78,10 @@ export function lineToTask(line) {
         remainder = remainder.slice(creationDateMatch[0].length);
     }
 
-    const [exid, project, context, client, due, estimate, description] = extract(
-        [/#(\w+)/, /\+(\S+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
-        remainder
+    const { projects, rest } = extractProjects(remainder);
+    const [exid, context, client, due, estimate, description] = extract(
+        [/#(\w+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
+        rest
     );
 
     // Extract any additional key:value metadata and clean description
@@ -111,7 +113,7 @@ export function lineToTask(line) {
     const task = {
         exid: exid || undefined,
         description: cleanDescription.trim().replace(/\s+/g, ' '),
-        project: project || '',
+        projects,
         context: context || '',
         client: client || '',
         due: due || '',

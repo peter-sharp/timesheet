@@ -5,7 +5,7 @@ import newtemplateItem from "../utils/newTemplateItem.js";
 import timeLoop from "../utils/timeLoop.js";
 import calcDuration from "../utils/calcDuration.js";
 import { taskEstimate } from "../utils/estimate.js";
-import { projectOptions } from "../utils/projects.js";
+import { projectOptions, projectInputValue } from "../utils/projects.js";
 
 // Drill-down screen for editing a task's properties. Routed via #task/<exid>
 const ROUTE = "#task/";
@@ -192,7 +192,7 @@ class TaskDetail extends HTMLElement {
     this.#renderedExid = exid;
     this.querySelector("[data-exid]").textContent = exid;
     for (const name of FIELDS) {
-      this.#form.elements[name].value = task[name] || "";
+      this.#form.elements[name].value = name === "project" ? projectInputValue(task) : task[name] || "";
     }
     this.renderTiming();
   }

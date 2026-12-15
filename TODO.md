@@ -2,6 +2,15 @@
 
 ## Features Implemented
 
+### ✅ Multiple projects per task & default project due date (v1.30.0)
+
+- Tasks store `projects: string[]`; `lineToTask`, `addTask`/`addTasks` parse every whitespace-delimited `+tag`
+  (`extractProjects` in `utils/projects.js`). Legacy `project` strings are read via `taskProjects()` (no DB migration).
+- `taskToLine` writes every tag; task lists/search show and match all tags; task detail Project field accepts `+a +b`.
+- `buildProjects` counts a task in each of its projects; a dedicated task's first other tag is its parent.
+- Project due falls back to the day after the project was first entered (stored `created` or earliest task `creationDate`).
+- Follow-up: the IndexedDB `project` index is now legacy (unused); drop it on the next schema bump.
+
 ### ✅ Project creation & projects page tidy-up (v1.28.0)
 
 - New IndexedDB `projects` store (DB v10, `projectsDb` module in `timesheetDb.js`): `putProject`, `getAllProjects`, `deleteProject`.
@@ -263,7 +272,7 @@ This sits in the nav alongside Tasks, Timeline, and current-task — visually li
 - `taskToLine(task)` — converts task object → todo.txt line
   - Incomplete: `#exid description +project client:name`
   - Complete: `x 2026-02-08 #exid description +project client:name`
-- `lineToTask(line)` — parses a line back into `{ exid, description, project, client, complete }`
+- `lineToTask(line)` — parses a line back into `{ exid, description, projects, client, complete }`
   - Detects `x YYYY-MM-DD` prefix for completion
   - Reuses `extract()` from [utils/extract.js](utils/extract.js) for `#exid`, `+project`, `client:` parsing
 - `tasksToTodoTxt(tasks)` — filters incomplete → maps `taskToLine` → joins with `\n`

@@ -2,7 +2,7 @@ import { getLinkedFiles, verifyPermission, setFileBase } from './fileSync.js';
 import { taskToLine, tasksToTodoTxt, tasksToDoneTxt, parseTodoTxt } from './todoTxtFormat.js';
 
 // Fields owned by the file; time-tracking fields (total, entries, status...) stay app-owned
-const FILE_FIELDS = ['description', 'project', 'client', 'context', 'complete', 'completedDate',
+const FILE_FIELDS = ['description', 'projects', 'client', 'context', 'complete', 'completedDate',
     'due', 'estimate', 'priority', 'creationDate', 'metadata'];
 
 // lastModified of each file as last read or written, keyed by file key

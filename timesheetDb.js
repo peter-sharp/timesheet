@@ -1,3 +1,4 @@
+import { taskProjects } from "./utils/projects.js";
 /**
  * TimesheetDB - A modular IndexedDB implementation for timesheet management
  * 
@@ -18,7 +19,7 @@
  * // Tasks module operations
  * const taskId = await db.addTask({ 
  *   client: 'Acme Corp',
- *   project: 'Website Redesign',
+ *   projects: ['Website_Redesign'],
  *   description: 'Update homepage layout'
  * });
  * const task = await db.getTask(taskId);
@@ -528,7 +529,7 @@ TimesheetDB.modules.push(function tasksDb() {
             return tasks;
         }
 
-        const isExidOnly = task => !['description', 'project', 'context', 'client']
+        const isExidOnly = task => !taskProjects(task).length && !['description', 'context', 'client']
             .some(field => String(task[field] ?? '').trim());
 
         // Search tasks NOT in today's list (archived/historical) matching a query string
@@ -551,7 +552,7 @@ TimesheetDB.modules.push(function tasksDb() {
                 const matches =
                     task.description?.toLowerCase().includes(q) ||
                     String(task.exid)?.toLowerCase().includes(q) ||
-                    task.project?.toLowerCase().includes(q) ||
+                    taskProjects(task).some(p => p.toLowerCase().includes(q)) ||
                     task.context?.toLowerCase().includes(q) ||
                     task.client?.toLowerCase().includes(q);
                 if (matches) {
