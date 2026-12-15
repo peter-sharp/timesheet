@@ -86,6 +86,7 @@ class TaskDetail extends HTMLElement {
   #form;
   #loop;
   #renderedExid = null;
+  #requestedExid = null;
 
   // Built on first connect, since document.createElement forbids children in the constructor
   #build() {
@@ -184,6 +185,11 @@ class TaskDetail extends HTMLElement {
     this.querySelector("[data-not-found]").hidden = !!task;
     if (!task) {
       this.#renderedExid = null;
+      // Not held in memory (e.g. an old archived task opened from its project): load it once
+      if (this.#requestedExid !== exid) {
+        this.#requestedExid = exid;
+        emitEvent(this, "loadTask", { exid });
+      }
       return;
     }
     this.renderTiming();
