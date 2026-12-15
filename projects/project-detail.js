@@ -51,10 +51,11 @@ template.innerHTML = /*html*/`
         <section class="stack" data-tasks>
             <h4 class="h5">Tasks</h4>
             <form class="row project-detail__add" data-add-task>
-                <input name="description" type="text" aria-label="New task" placeholder="Add a task…" required autocomplete="off">
+                <input name="description" type="text" aria-label="Add or link a task" placeholder="Add a task or find one to link…"
+                    list="projectDetailLinkable" required autocomplete="off">
+                <datalist id="projectDetailLinkable"></datalist>
                 <button type="submit">Add</button>
             </form>
-            <select name="link" aria-label="Link existing task"></select>
             <ul class="unstyled-list stack project-detail__tasks"></ul>
         </section>
     </div>
@@ -142,17 +143,14 @@ customElements.define('project-detail', class extends HTMLElement {
             const tag = tagFromHash(window.location.hash);
             const raw = addForm.elements.description.value.trim();
             if (!tag || !raw) return;
-            emitEvent(this, 'addTask', { raw, exid: '', client: '', project: tag });
+            // A picked suggestion links that existing task; anything else adds a new one
+            const existing = this.#linkMatch(raw);
+            if (existing) emitEvent(this, 'linkProjectTask', { exid: String(existing.exid), tag });
+            else emitEvent(this, 'addTask', { raw, exid: '', client: '', project: tag });
             addForm.reset();
         });
         const tasksSection = this.querySelector('[data-tasks]');
         tasksSection.addEventListener('change', (ev) => {
-            if (ev.target.name === 'link') {
-                const tag = tagFromHash(window.location.hash);
-                if (ev.target.value && tag) emitEvent(this, 'linkProjectTask', { exid: ev.target.value, tag });
-                ev.target.value = '';
-                return;
-            }
             if (ev.target.name !== 'complete') return;
             const exid = ev.target.closest('li[data-exid]')?.dataset.exid;
             if (exid) emitEvent(this, 'taskStatusChanged', { exid, status: ev.target.checked ? 'complete' : 'not-started' });
@@ -259,7 +257,7 @@ customElements.define('project-detail', class extends HTMLElement {
             return li;
         }));
 
-        this.#renderLinkOptions(tag, project);
+        this.#renderLinkOptions();
         this.querySelector('[data-tasks] ul').replaceChildren(...project.tasks.map(task => {
             const li = document.createElement('li');
             li.className = `row project-detail__task${isComplete(task) ? ' project-detail__task--done' : ''}`;
@@ -291,26 +289,31 @@ customElements.define('project-detail', class extends HTMLElement {
     }
 
     // Open tasks not in this project: unassigned first, then other projects' tasks
-    #renderLinkOptions(tag, project) {
-        const select = this.querySelector('select[name="link"]');
+    #linkCandidates() {
+        const tag = tagFromHash(window.location.hash);
+        const project = findProject(this.#projects?.value || [], tag);
+        if (!project) return [];
         const own = new Set([project.task, ...project.tasks].filter(Boolean).map(t => String(t.exid)));
-        const candidates = (this.#linkableTasks?.value || [])
+        return (this.#linkableTasks?.value || [])
             .filter(t => !own.has(String(t.exid)) && !taskProjects(t).includes(tag));
-        const option = (task) => Object.assign(document.createElement('option'), {
-            value: task.exid,
-            textContent: task.description || task.exid
-        });
-        const group = (label, tasks) => {
-            if (!tasks.length) return [];
-            const optgroup = Object.assign(document.createElement('optgroup'), { label });
-            optgroup.append(...tasks.map(option));
-            return [optgroup];
-        };
-        select.replaceChildren(
-            Object.assign(document.createElement('option'), { value: '', textContent: 'Link existing task…' }),
-            ...group('No project', candidates.filter(t => !taskProjects(t).length)),
-            ...group('Other projects', candidates.filter(t => taskProjects(t).length))
-        );
-        select.hidden = !candidates.length;
+    }
+
+    // Suggestion value `description #exid` keeps same-named tasks apart
+    #linkValue = (task) => `${task.description || task.exid} #${task.exid}`;
+
+    // The candidate a typed value names: a picked suggestion, else an exact description match
+    #linkMatch(value) {
+        const candidates = this.#linkCandidates();
+        const text = value.toLowerCase();
+        return candidates.find(t => this.#linkValue(t).toLowerCase() === text)
+            || candidates.find(t => String(t.description || '').trim().toLowerCase() === text);
+    }
+
+    #renderLinkOptions() {
+        this.querySelector('#projectDetailLinkable').replaceChildren(...this.#linkCandidates().map(task =>
+            Object.assign(document.createElement('option'), {
+                value: this.#linkValue(task),
+                label: taskProjects(task).length ? `Link · ${taskProjects(task).map(p => `+${p}`).join(' ')}` : 'Link · no project'
+            })));
     }
 });

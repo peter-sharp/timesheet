@@ -76,10 +76,11 @@ test.describe('Project editing', () => {
     await add.locator('button[type="submit"]').click();
     await expect(page.locator('project-detail [data-tasks] li', { hasText: 'Contact form' })).toBeVisible();
 
-    const picker = page.locator('project-detail select[name="link"]');
-    const options = await picker.locator('option').evaluateAll(opts => opts.map(o => o.value).filter(Boolean));
-    expect(options.slice(0, 2)).toEqual(['free', 'busy']);
-    await picker.selectOption('free');
+    // Same field suggests existing tasks to link (unassigned first); picking one links it
+    const options = await page.locator('project-detail #projectDetailLinkable option').evaluateAll(opts => opts.map(o => o.value));
+    expect(options.slice(0, 2)).toEqual(['Unassigned job #free', 'Other job #busy']);
+    await add.locator('[name="description"]').fill('Unassigned job #free');
+    await add.locator('button[type="submit"]').click();
     await expect(page.locator('project-detail [data-tasks] li[data-exid="free"]')).toBeVisible();
   });
 

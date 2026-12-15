@@ -10,9 +10,10 @@
   the new `projectError` signal and changes nothing. A due date on a tag-only project creates its project-task
   (`addProject`); a blank due clears an owner's explicit due.
 - Tasks list: per-task status (`task-status`; off-today tasks are written to the DB without joining today), every task
-  links to task detail (task detail now `loadTask`s tasks not held in memory), **Add a task** (tagged with the
-  project, joins today), **Link existing task** picker from the new `linkableTasks` signal (open, non-project tasks;
-  no-project tasks first, then other projects' tasks) via `linkProjectTask({ exid, tag })`.
+  links to task detail (task detail now `loadTask`s tasks not held in memory), one **Add a task** field (v1.36.0: merged with
+  the former link picker): its datalist suggests the new `linkableTasks` signal (open, non-project tasks; no-project
+  tasks first) as `description #exid`; a picked suggestion or exact description match calls
+  `linkProjectTask({ exid, tag })`, else `addTask` tags a new task with the project (joins today).
 - `knownTasks` / `changeTasks` helpers in `app-context.js`; `loadProjects` merges today's in-memory tasks over DB copies.
 - Task detail **Back**/**Cancel**/**Save** return to the page it was opened from (e.g. the project page; v1.35.1).
 - E2E: `e2e/project-edit.spec.cjs` (rename, clash error, tick done, add/link, archived task round-trip). Not yet run:

@@ -1,6 +1,6 @@
 // Editing a project (name/due) and its tasks list from the project page (#project/<tag>)
 // E2E (Playwright, pending): rename a project from its page and land on the renamed page;
-// tick a member task done; add a task to the project; link an unassigned task from the picker.
+// tick a member task done; add a task to the project; link an unassigned task by picking it in the add field.
 import TimesheetDB from '../timesheetDb.js';
 import { findProject } from '../utils/projects.js';
 import '../projects/project-detail.js';
@@ -119,13 +119,14 @@ TestRunner.test('project page: tasks list toggles status, links every task, adds
     TestRunner.assertEquals((await stored('tl_t1')).status, 'complete', 'off-today task completed in DB');
     TestRunner.assert(!appContext.tasks.value.some(t => t.exid === 'tl_t1'), 'not pulled onto today');
 
-    // Link picker: unassigned tasks first, then other projects' tasks; no completed or member tasks
-    const select = detail.querySelector('select[name="link"]');
-    const values = [...select.querySelectorAll('option')].map(o => o.value).filter(Boolean);
-    TestRunner.assertEquals(values.join(','), 'tl_free,tl_other', 'picker order and filtering');
-    select.value = 'tl_free';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    // Add field suggests tasks to link: unassigned first, then other projects'; no completed or member tasks
+    const linkForm = detail.querySelector('form[data-add-task]');
+    const values = [...detail.querySelectorAll(`#${linkForm.elements.description.getAttribute('list')} option`)].map(o => o.value);
+    TestRunner.assertEquals(values.join(','), 'Unassigned #tl_free,Elsewhere #tl_other', 'suggestion order and filtering');
+    linkForm.elements.description.value = 'Unassigned #tl_free';
+    linkForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await wait(300);
+    TestRunner.assert(!appContext.tasks.value.some(t => t.description === 'Unassigned #tl_free'), 'no new task created');
     TestRunner.assertEquals((await stored('tl_free')).projects.join(' '), 'app', 'linked to project');
     TestRunner.assert(detail.querySelector('[data-tasks] li[data-exid="tl_free"]'), 'linked task listed');
 
