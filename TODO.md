@@ -2,6 +2,19 @@
 
 ## Features Implemented
 
+### ✅ Project-tasks hidden from the task list (v1.31.0)
+
+- New `projectTags` signal in `app-context.js` (every `+tag` from in-memory tasks plus stored projects, recomputed on
+  `tasks` / `allTasksWithDeleted` changes); a task whose exid is in it is a project-task.
+- Task list hides project-task rows (unless timing), renders one `#project/<tag>` link per tag, lists matching projects
+  in search (project-tasks excluded from Today/Archived results). **Use project** fills/appends the add form's Project field.
+- `addTask` takes a `project` field value (`parseProjectInput`), merged with `+tags` in the raw text.
+- Search Today section no longer uses `CSS.escape` (missing in JSDOM).
+- Next (planned): commit 2 — project-task is the only source of project data; DB v11 migrates stored projects into
+  project-tasks, converts legacy `project` strings to `projects` and replaces the `project` index with a multiEntry
+  `projects` index. Commit 3 — uncategorized time (project-task's own entries) shown split in project totals, entries
+  reassignable on the project page and timeline (task datalist restored), play button on the project page.
+
 ### ✅ Multiple projects per task & default project due date (v1.30.0)
 
 - Tasks store `projects: string[]`; `lineToTask`, `addTask`/`addTasks` parse every whitespace-delimited `+tag`
@@ -9,7 +22,7 @@
 - `taskToLine` writes every tag; task lists/search show and match all tags; task detail Project field accepts `+a +b`.
 - `buildProjects` counts a task in each of its projects; a dedicated task's first other tag is its parent.
 - Project due falls back to the day after the project was first entered (stored `created` or earliest task `creationDate`).
-- Follow-up: the IndexedDB `project` index is now legacy (unused); drop it on the next schema bump.
+- Follow-up: the IndexedDB `project` index is now legacy (unused); replaced in the planned DB v11 migration (see v1.31.0).
 
 ### ✅ Project creation & projects page tidy-up (v1.28.0)
 

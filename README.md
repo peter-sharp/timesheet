@@ -40,6 +40,12 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 
 ### Key Features
 
+#### Project Tasks in the Task List
+- A project's dedicated task (its `#exid` matches a `+project` tag) is hidden from the task list; it stays visible only while its timer is running
+- Each `+project` label on a task row is a link to that project's page (one link per tag)
+- Searching from the task input lists matching projects (by tag, name or dedicated-task description) in a **Projects** section; **Use project** fills the add form's Project field (choosing another appends it) without adding or timing the dedicated task
+- The add form's **More info → project** field suggests known projects and accepts `+a +b` (plain text = one project); its tags are added to any `+tags` typed in the task text
+
 #### Task Archiving
 - Tasks can be **archived** to remove them from today's active list without deleting them
 - Archived tasks remain in the database and appear in the add-task autocomplete

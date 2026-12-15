@@ -1,5 +1,5 @@
 import {ContextProvider} from './utils/Context.js';
-import signal from './utils/Signal.js';
+import signal, { effect } from './utils/Signal.js';
 import store from './timesheetStore.js';
 import TimesheetDB from './timesheetDb.js';
 import calcDuration from './utils/calcDuration.js';
@@ -122,6 +122,8 @@ customElements.define('app-context', class extends HTMLElement {
     // Derived project summaries (see utils/projects.js) and the projects timeline page offset
     projects = signal([])
     projectsOffset = signal(0)
+    // Every known +project tag (task projects + stored projects); a task whose exid is in it is a project-task
+    projectTags = signal([])
 
     stateProvider = new ContextProvider(this, 'state', {
         settings: this.settings,
@@ -146,7 +148,8 @@ customElements.define('app-context', class extends HTMLElement {
         archivedSearchResults: this.archivedSearchResults,
         taskPastTotals: this.taskPastTotals,
         projects: this.projects,
-        projectsOffset: this.projectsOffset
+        projectsOffset: this.projectsOffset,
+        projectTags: this.projectTags
     });
 
     connectedCallback() {
@@ -404,6 +407,11 @@ customElements.define('app-context', class extends HTMLElement {
         this.allTasks.value = await db.getRecentTasks(500);
         this.todaysTasks.value = await db.getTodaysTasks();
         this.allTasksWithDeleted.value = await db.getAllTasksIncludingDeleted(500);
+
+        // Project tags follow task changes; stored projects are re-read when a project is added
+        this._storedProjectTags = (await db.getAllProjects()).map(p => p.tag);
+        this._unsubProjectTags?.();
+        this._unsubProjectTags = effect(() => this.refreshProjectTags(), this.tasks, this.allTasksWithDeleted);
 
         // Initial file sync when app loads (idle)
         this.scheduleFileSync();
@@ -794,18 +802,20 @@ customElements.define('app-context', class extends HTMLElement {
         this.recalculateTotals();
     }
 
-    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate }) {
+    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject }) {
         // Extract todo.txt priority notation e.g. "(A) task description"
         const priorityMatch = (raw || '').match(/^\(([A-Z])\)\s*/);
         const inputPriority = priorityMatch ? priorityMatch[1] : undefined;
         const rawWithoutPriority = priorityMatch ? (raw || '').slice(priorityMatch[0].length) : (raw || '');
 
         // Extract all known patterns from raw input
-        const { projects, rest } = extractProjects(rawWithoutPriority);
+        const { projects: rawProjects, rest } = extractProjects(rawWithoutPriority);
         const [exid, context, client, due, estimate, description] = extract(
             [/#(\w+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
             rest
         );
+        // Add form's Project field ("+a +b", or plain text = one project) adds to +tags typed in the raw text
+        const projects = [...new Set([...rawProjects, ...parseProjectInput(providedProject)])];
         const taskExid = String(providedExid || exid || Date.now());
         const taskClient = providedClient || client;
         const taskEstimate = String(providedEstimate || estimate || '');
@@ -1218,6 +1228,13 @@ customElements.define('app-context', class extends HTMLElement {
         }
     }
 
+    // Recomputes projectTags from in-memory tasks and stored project tags (only reassigns on change)
+    refreshProjectTags() {
+        const tasks = [...this.tasks.value, ...this.allTasksWithDeleted.value.filter(t => t && !t.deleted)];
+        const tags = [...new Set([...tasks.flatMap(taskProjects), ...(this._storedProjectTags || [])].filter(Boolean))].sort();
+        if (tags.join('\n') !== this.projectTags.value.join('\n')) this.projectTags.value = tags;
+    }
+
     // Builds project summaries from every non-deleted task (incl. archived) and all-time tracked hours
     async handleLoadProjects({ offset } = {}) {
         try {
@@ -1254,6 +1271,8 @@ customElements.define('app-context', class extends HTMLElement {
         try {
             const db = await TimesheetDB();
             await db.putProject({ tag, due: dueDate, parent: parentTag === tag ? '' : parentTag, created: new Date() });
+            this._storedProjectTags = [...new Set([...(this._storedProjectTags || []), tag])];
+            this.refreshProjectTags();
             const text = String(description ?? '').trim();
             const exists = (await db.getAllTasks()).some(t => String(t.exid) === tag)
                 || this.tasks.value.some(t => String(t.exid) === tag);
