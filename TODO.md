@@ -2,6 +2,16 @@
 
 ## Features Implemented
 
+### ✅ Project-tasks own their tag via `project:<tag>` (v1.34.0)
+
+- Replaces the `type:project` marker (never released; DB v11 rewritten in place): `metadata.project` both marks a
+  project-task and names the tag it owns, so its exid is free (`#T42 ... project:webapp-2026`, members `+webapp-2026`).
+- `projectOwners(tasks)` / `projectTaskTag` in `utils/projects.js`: duplicate claims — exid equal to the tag wins, else
+  the oldest, then lowest exid; losers are ordinary tasks (and members if tagged).
+- New `projectTaskExids` signal (owners' exids) drives hiding in the task list; `loadProjectEntries({ tag })` resolves
+  the owner; project page timer / uncategorized entries use the owner's exid.
+- `addProject`: updates the tag's owner, else a task whose exid is the tag, else adds a task with exid = tag.
+
 ### ✅ Uncategorized project time (v1.33.0)
 
 - `buildProjects` adds `uncategorized` (hours on the project-task itself, rolled up from children); `hours` unchanged.
@@ -18,7 +28,7 @@
 
 ### ✅ Project-tasks are the only source of project data (v1.32.0, DB v11)
 
-- A project-task is marked explicitly: `metadata.type = 'project'` (`type:project` in todo.txt; round-trips as
+- A project-task is marked explicitly (superseded in v1.34.0 by `project:<tag>`; was `type:project`; round-trips as
   unknown metadata). `isProjectTask` / `markProjectTask` in `utils/projects.js`. The implicit rule (exid matches a
   `+tag`) is gone after migration.
 - DB v11 (`migrateProjectsToTasks` in `timesheetDb.js`, run when `oldVersion` is 1–10): marks implicit project-tasks,

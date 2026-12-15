@@ -92,7 +92,8 @@ customElements.define('project-detail', class extends HTMLElement {
         this.querySelector('[data-timer]').addEventListener('click', (ev) => {
             const btn = ev.target.closest('button[name]');
             const tag = tagFromHash(window.location.hash);
-            if (btn && tag) emitEvent(this, `${btn.name}Task`, { exid: tag });
+            const exid = findProject(this.#projects?.value || [], tag)?.task?.exid;
+            if (btn && exid != null) emitEvent(this, `${btn.name}Task`, { exid: String(exid) });
         });
         this.querySelector('[data-uncategorized]').addEventListener('change', (ev) => {
             const select = ev.target.closest('select');
@@ -119,7 +120,7 @@ customElements.define('project-detail', class extends HTMLElement {
 
     #load() {
         emitEvent(this, 'loadProjects');
-        emitEvent(this, 'loadProjectEntries', { exid: tagFromHash(window.location.hash) });
+        emitEvent(this, 'loadProjectEntries', { tag: tagFromHash(window.location.hash) });
     }
 
     #render() {
@@ -149,12 +150,13 @@ customElements.define('project-detail', class extends HTMLElement {
 
         // Timer logs to the project-task (uncategorized until moved to a member task)
         const timer = this.querySelector('[data-timer]');
-        const timing = !!this.#newEntry?.value?.start && String(this.#newEntry.value.task) === tag;
+        const ownExid = project.task ? String(project.task.exid) : '';
+        const timing = !!ownExid && !!this.#newEntry?.value?.start && String(this.#newEntry.value.task) === ownExid;
         timer.hidden = !project.task;
         timer.querySelector('[name="start"]').hidden = timing;
         timer.querySelector('[name="stop"]').hidden = !timing;
 
-        const entries = (this.#projectEntries?.value || []).filter(e => String(e.task) === tag);
+        const entries = ownExid ? (this.#projectEntries?.value || []).filter(e => String(e.task) === ownExid) : [];
         const uncategorizedSection = this.querySelector('[data-uncategorized]');
         uncategorizedSection.hidden = !project.task || !entries.length;
         uncategorizedSection.querySelector('ul').replaceChildren(...entries.map(entry => {

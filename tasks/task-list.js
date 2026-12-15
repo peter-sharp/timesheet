@@ -20,7 +20,7 @@ import { playTripleBeep } from "../media.js";
 import formatPrice from "../utils/formatPrice.js";
 import getNetIncome from "../utils/getNetIncome.js";
 import round1dp from "../utils/round1dp.js";
-import { taskProjects, projectName, parseProjectInput, isProjectTask } from "../utils/projects.js";
+import { taskProjects, projectName, parseProjectInput, projectOwners } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
 
 const template = document.createElement("template");
@@ -135,6 +135,7 @@ class TaskList extends HTMLElement {
   #archivedSearchResults;
   #taskPastTotals;
   #projectTags;
+  #projectTaskExids;
   #allTasks;
   #searchResultsEl;
   #unsubscribe = {};
@@ -179,6 +180,7 @@ class TaskList extends HTMLElement {
           this.#archivedSearchResults = state.archivedSearchResults;
           this.#taskPastTotals = state.taskPastTotals;
           this.#projectTags = state.projectTags;
+          this.#projectTaskExids = state.projectTaskExids;
           this.#allTasks = state.allTasksWithDeleted;
 
           this.#unsubscribe.signals = effect(
@@ -190,13 +192,15 @@ class TaskList extends HTMLElement {
             this.#newEntry,
             this.#durationTotal,
             this.#taskPastTotals,
-            this.#projectTags
+            this.#projectTags,
+            this.#projectTaskExids
           );
 
           if (this.newTaskForm) {
             this.#unsubscribe.projectOptions = effect(
               this.renderProjectOptions.bind(this),
-              this.#projectTags
+              this.#projectTags,
+              this.#projectTaskExids
             );
           }
 
@@ -491,6 +495,11 @@ class TaskList extends HTMLElement {
 
   }
 
+  // A task owning a project tag (`project:<tag>`; duplicate claims stay plain tasks)
+  isProjectTask(task) {
+    return (this.#projectTaskExids?.value || []).includes(String(task?.exid ?? ''));
+  }
+
   renderProjectOptions() {
     const datalist = this.newTaskForm?.querySelector("datalist");
     if (!datalist) return;
@@ -565,9 +574,9 @@ class TaskList extends HTMLElement {
     }
 
     // Projects matching by tag, name or their project-task's description
-    const projectTasks = [...tasks, ...(this.#allTasks?.value || [])];
+    const owners = projectOwners([...tasks, ...(this.#allTasks?.value || [])]);
     const projectMatches = (this.#projectTags?.value || []).filter(tag => {
-      const task = projectTasks.find(t => String(t?.exid) === tag);
+      const task = owners[tag];
       return tag.toLowerCase().includes(q) ||
         projectName(tag).toLowerCase().includes(q) ||
         task?.description?.toLowerCase().includes(q);
@@ -575,7 +584,7 @@ class TaskList extends HTMLElement {
 
     // Filter today's tasks (project-tasks are listed under Projects instead)
     const todayMatches = tasks.filter(t => {
-      if (!t || !t.exid || isProjectTask(t)) return false;
+      if (!t || !t.exid || this.isProjectTask(t)) return false;
       return t.description?.toLowerCase().includes(q) ||
         String(t.exid)?.toLowerCase().includes(q) ||
         taskProjects(t).some(p => p.toLowerCase().includes(q)) ||
@@ -643,7 +652,7 @@ class TaskList extends HTMLElement {
       const ul = document.createElement('ul');
       ul.className = 'tasks unstyled-list stack';
       ul.style.setProperty('--gap', '1.6em');
-      for (const task of archived.filter(t => !isProjectTask(t))) {
+      for (const task of archived.filter(t => !this.isProjectTask(t))) {
         const li = document.createElement('li');
         li.className = 'task-item task-item--archived-result';
         li.dataset.exid = task.exid;
@@ -715,7 +724,7 @@ class TaskList extends HTMLElement {
     const elTotals = this.elTotals;
 
     // Project-tasks are reached via their project page; a running one stays visible
-    let toRender = tasks.filter((x) => x && x.exid && (!isProjectTask(x) || x.timingState === "start"));
+    let toRender = tasks.filter((x) => x && x.exid && (!this.isProjectTask(x) || x.timingState === "start"));
     toRender = toRender.sort(sortByTodoTxt);
 
     // Build map of existing elements by exid so we can reuse them

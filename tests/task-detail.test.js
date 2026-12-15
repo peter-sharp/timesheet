@@ -101,7 +101,7 @@ TestRunner.test('task detail: project field suggests known project tags', async 
     appContext.tasks.value = [
         { exid: 'TD6', description: 'Pick project', projects: ['dl_proj'] },
         { exid: 'TD7', description: 'Not a project', projects: [] },
-        { exid: 'dl_child', description: 'Child', projects: ['dl_proj'], metadata: { type: 'project' } }
+        { exid: 'dl_child', description: 'Child', projects: ['dl_proj'], metadata: { project: 'dl_child' } }
     ];
     window.location.hash = '#task/TD6';
     window.dispatchEvent(new Event('hashchange'));

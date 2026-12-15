@@ -966,9 +966,9 @@ TimesheetDB.modules.push(function fileHandlesDb() {
 });
 
 /**
- * v11 migration: projects become explicit project-tasks (`metadata.type = 'project'`, exid = tag).
+ * v11 migration: projects become explicit project-tasks owning their tag (`metadata.project = tag`).
  * - Legacy `project` strings become `projects` arrays.
- * - Implicit project-tasks (exid matches some task's +tag) get the `type:project` marker.
+ * - Implicit project-tasks (exid matches some task's +tag) get `project:<exid>`.
  * - Each project from the old `projects` store ({ tag, due, parent, created }) becomes, or marks,
  *   its project-task (stored due/parent fill blanks); the store is then deleted.
  * Runs inside the versionchange transaction (callbacks only, no foreign awaits).
@@ -1004,7 +1004,7 @@ export function migrateProjectsToTasks(db, transaction) {
                                 creationDate: created,
                                 lastModified: created,
                                 deleted: false,
-                                metadata: { type: 'project' }
+                                metadata: { project: tag }
                             });
                         }
                         if (db.objectStoreNames.contains("projects")) db.deleteObjectStore("projects");
@@ -1023,9 +1023,9 @@ export function migrateProjectsToTasks(db, transaction) {
                         delete task.project;
                         changed = true;
                     }
-                    if (tags.has(exid) && task.metadata?.type !== 'project') {
+                    if (tags.has(exid) && !task.metadata?.project) {
                         const project = storedByTag[exid];
-                        task.metadata = { ...task.metadata, type: 'project' };
+                        task.metadata = { ...task.metadata, project: exid };
                         if (project?.due && !task.due) task.due = project.due;
                         if (project?.parent && project.parent !== exid && !task.projects.length) task.projects = [project.parent];
                         changed = true;

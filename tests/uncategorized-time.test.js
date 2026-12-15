@@ -8,7 +8,6 @@ import '../timeline/timesheet.js';
 const appContext = document.querySelector('app-context');
 const wait = (ms = 200) => new Promise(r => setTimeout(r, ms));
 const emit = (type, data = {}) => appContext.dispatchEvent(new CustomEvent('updateState', { detail: { type, ...data } }));
-const PROJECT = { type: 'project' };
 
 function pastEntry(id, task, hours, daysAgo = 2) {
     const start = new Date();
@@ -30,15 +29,15 @@ async function seed({ tasks = [], entries = [] }) {
 }
 
 const uncTasks = [
-    { exid: 'unc_p', description: 'Project', projects: [], metadata: PROJECT },
+    { exid: 'unc_p', description: 'Project', projects: [], metadata: { project: 'unc_p' } },
     { exid: 'unc_a', description: 'Member A', projects: ['unc_p'] },
     { exid: 'unc_b', description: 'Member B', projects: ['unc_p'] }
 ];
 
 TestRunner.test('uncategorized: project-task hours split out of project totals', async () => {
     const projects = buildProjects([
-        { exid: 'parent', metadata: PROJECT },
-        { exid: 'child', projects: ['parent'], metadata: PROJECT },
+        { exid: 'parent', metadata: { project: 'parent' } },
+        { exid: 'child', projects: ['parent'], metadata: { project: 'child' } },
         { exid: 'm1', projects: ['child'] }
     ], { parent: 0.5, child: 1.5, m1: 2 });
     const child = findProject(projects, 'child');
@@ -52,7 +51,7 @@ TestRunner.test('uncategorized: project-task hours split out of project totals',
 TestRunner.test('uncategorized: entry reassigned to a member keeps project total', async () => {
     await seed({ tasks: uncTasks, entries: [pastEntry(9101, 'unc_p', 1.5), pastEntry(9102, 'unc_a', 1, 3)] });
     emit('loadProjects');
-    emit('loadProjectEntries', { exid: 'unc_p' });
+    emit('loadProjectEntries', { tag: 'unc_p' });
     await wait(300);
     TestRunner.assertEquals(appContext.projectEntries.value.map(e => e.id).join(), '9101', 'project-task entries loaded');
     const before = findProject(appContext.projects.value, 'unc_p');
@@ -141,4 +140,30 @@ TestRunner.test('timeline: entry task field suggests today, recent, then project
     TestRunner.assert(values.indexOf('tl_recent') < values.indexOf('unc_p'), 'recent before project-tasks');
     holder.remove();
     appContext.tasks.value = [];
+});
+
+TestRunner.test('uncategorized: project page uses the owning task when its exid differs from the tag', async () => {
+    await seed({
+        tasks: [
+            { exid: 'T42', description: 'some webapp project', projects: [], metadata: { project: 'web-26' } },
+            { exid: 'T43', description: 'some task', projects: ['web-26'] }
+        ],
+        entries: [pastEntry(9301, 'T42', 1)]
+    });
+    const detail = document.createElement('project-detail');
+    appContext.append(detail);
+    window.location.hash = '#project/web-26';
+    window.dispatchEvent(new Event('hashchange'));
+    await wait(400);
+    TestRunner.assert(detail.querySelector('[data-uncategorized] li[data-entry="9301"]'), 'owner entries listed');
+    TestRunner.assertEquals(detail.querySelector('[data-dedicated] a')?.getAttribute('href'), '#task/T42', 'edit link uses owner exid');
+    detail.querySelector('[data-timer] [name="start"]').click();
+    await wait(300);
+    TestRunner.assertEquals(appContext.newEntry.value.task, 'T42', 'timer logs to the owning task');
+    detail.querySelector('[data-timer] [name="stop"]').click();
+    await wait(300);
+    detail.remove();
+    appContext.entries.value = [];
+    appContext.tasks.value = [];
+    window.location.hash = '';
 });

@@ -1,7 +1,7 @@
 // Derives project summaries from todo.txt-style tasks.
-// A project is any `+tag`, or a project-task: a task marked `type:project` in todo.txt
-// (`metadata.type`), whose exid is the project's tag. A project-task holds the project's
-// description and `due:`; its first other `+tag` nests the project under that parent.
+// A project is any `+tag`, or a project-task: a task carrying `project:<tag>` in todo.txt
+// (`metadata.project`), which owns that tag (its exid can be anything). A project-task holds the
+// project's description and `due:`; its first other `+tag` nests the project under that parent.
 import { taskEstimate } from './estimate.js';
 
 export const projectName = (tag = '') => tag.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -44,9 +44,29 @@ export function defaultProjectDue(entered) {
     return isoDay(date);
 }
 
-// A project-task is marked explicitly (`type:project`); its exid is the project's tag
-export const isProjectTask = (task) => task?.metadata?.type === 'project';
-export const markProjectTask = (task) => ({ ...task, metadata: { ...task?.metadata, type: 'project' } });
+// Tag a project-task owns (`project:<tag>`), '' for other tasks
+export const projectTaskTag = (task) => String(task?.metadata?.project ?? '').trim();
+export const isProjectTask = (task) => !!projectTaskTag(task);
+export const markProjectTask = (task, tag) => ({ ...task, metadata: { ...task?.metadata, project: tag } });
+
+const createdTime = (task) => {
+    const time = new Date(task?.creationDate || task?.lastModified || 0).getTime();
+    return isNaN(time) ? 0 : time;
+};
+
+/**
+ * The project-task owning each tag. When several tasks claim one tag, the first wins:
+ * the one whose exid equals the tag, else the oldest (then lowest exid); the rest stay plain tasks.
+ * @returns {Object<string, Object>} tag → project-task
+ */
+export function projectOwners(tasks = []) {
+    const rank = (tag) => (a, b) => (String(b.exid) === tag) - (String(a.exid) === tag)
+        || createdTime(a) - createdTime(b)
+        || String(a.exid).localeCompare(String(b.exid));
+    const claims = tasks.filter(t => t && !t.deleted && t.exid != null && isProjectTask(t))
+        .reduce((byTag, t) => ({ ...byTag, [projectTaskTag(t)]: [...(byTag[projectTaskTag(t)] || []), t] }), {});
+    return Object.fromEntries(Object.entries(claims).map(([tag, owners]) => [tag, [...owners].sort(rank(tag))[0]]));
+}
 
 const isComplete = (task) => !!task.complete || task.status === 'complete';
 const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
@@ -58,9 +78,8 @@ const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
  * @returns {Array} top-level projects; nested projects live in `children`
  */
 export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}) {
-    const dedicated = Object.fromEntries(
-        tasks.filter(t => t.exid && isProjectTask(t)).map(t => [String(t.exid), t])
-    );
+    const dedicated = projectOwners(tasks);
+    const dedicatedTasks = new Set(Object.values(dedicated));
     const tags = [...new Set([...tasks.flatMap(taskProjects), ...Object.keys(dedicated)].filter(Boolean))];
     const tagSet = new Set(tags);
     const parentOf = (tag) => taskProjects(dedicated[tag]).find(p => p !== tag) || '';
@@ -77,9 +96,9 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
         const childTags = tags.filter(t => parentOf(t) === tag && !seen.has(t));
         const nextSeen = new Set([...seen, tag, ...childTags]);
         const children = childTags.map(t => build(t, nextSeen));
-        // Project-tasks of child projects are counted through the child; a self-tagged project-task isn't a member
-        const members = tasks.filter(t => hasProject(t, tag) && String(t.exid) !== tag
-            && !(isProjectTask(t) && childTags.includes(String(t.exid))));
+        // A project's own task isn't its member; child project-tasks are counted through the child
+        const members = tasks.filter(t => hasProject(t, tag) && t !== task
+            && !(dedicatedTasks.has(t) && childTags.includes(projectTaskTag(t))));
         const own = {
             count: members.length,
             done: members.filter(isComplete).length,

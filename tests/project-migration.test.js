@@ -1,4 +1,4 @@
-// DB v11 migration: stored projects and implicit project-tasks become explicit `type:project` tasks,
+// DB v11 migration: stored projects and implicit project-tasks become explicit project-tasks (`project:<tag>`),
 // legacy `project` strings become `projects` arrays, and the old `projects` store is removed.
 import { migrateProjectsToTasks } from '../timesheetDb.js';
 
@@ -16,7 +16,7 @@ function open(version, onUpgrade) {
     });
 }
 
-TestRunner.test('migration v11: stored + implicit projects become type:project tasks', async () => {
+TestRunner.test('migration v11: stored + implicit projects become project:<tag> tasks', async () => {
     await req(indexedDB.deleteDatabase(DB));
     // v10 layout: tasks (auto-increment, legacy `project` index) + projects store
     const v10 = await open(10, (db) => {
@@ -44,18 +44,18 @@ TestRunner.test('migration v11: stored + implicit projects become type:project t
     const byExid = Object.fromEntries(all.map(t => [t.exid, t]));
 
     TestRunner.assert(!v11.objectStoreNames.contains('projects'), 'projects store removed');
-    TestRunner.assertEquals(byExid.site.metadata?.type, 'project', 'implicit project-task marked');
+    TestRunner.assertEquals(byExid.site.metadata?.project, 'site', 'implicit project-task marked');
     TestRunner.assertEquals(JSON.stringify(byExid.site.projects), '["client"]', 'legacy project converted');
     TestRunner.assert(!('project' in byExid.w1), 'legacy field removed');
     TestRunner.assertEquals(JSON.stringify(byExid.w1.projects), '["site"]');
     TestRunner.assertEquals(byExid.w1.metadata, undefined, 'member not marked');
     TestRunner.assertEquals(byExid.plain.metadata, undefined, 'unrelated task untouched');
-    TestRunner.assertEquals(byExid.empty_proj.metadata?.type, 'project', 'existing task for stored project marked');
+    TestRunner.assertEquals(byExid.empty_proj.metadata?.project, 'empty_proj', 'existing task for stored project marked');
     TestRunner.assertEquals(byExid.empty_proj.due, '2027-03-01', 'stored due fills blank due');
     TestRunner.assertEquals(byExid.empty_proj.description, 'Has task already', 'description kept');
     const created = byExid.stored_only;
     TestRunner.assert(created, 'task created for stored-only project');
-    TestRunner.assertEquals(created.metadata?.type, 'project');
+    TestRunner.assertEquals(created.metadata?.project, 'stored_only');
     TestRunner.assertEquals(created.description, 'stored only');
     TestRunner.assertEquals(JSON.stringify(created.projects), '["site"]', 'stored parent becomes tag');
     TestRunner.assertEquals(created.due, '2027-02-01');

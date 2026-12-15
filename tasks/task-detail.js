@@ -5,7 +5,7 @@ import newtemplateItem from "../utils/newTemplateItem.js";
 import timeLoop from "../utils/timeLoop.js";
 import calcDuration from "../utils/calcDuration.js";
 import { taskEstimate } from "../utils/estimate.js";
-import { projectInputValue } from "../utils/projects.js";
+import { projectInputValue, projectTaskTag } from "../utils/projects.js";
 
 // Drill-down screen for editing a task's properties. Routed via #task/<exid>
 const ROUTE = "#task/";
@@ -158,10 +158,11 @@ class TaskDetail extends HTMLElement {
 
   // Project suggestions: known project tags (excluding this task's own)
   renderProjectOptions() {
-    const exid = exidFromHash(window.location.hash);
+    // A project-task can't be tagged with the project it owns
+    const ownTag = projectTaskTag(this.#currentTask());
     this.#projectList?.replaceChildren(
       ...(this.#projectTags?.value || [])
-        .filter((value) => value !== exid)
+        .filter((value) => value !== ownTag)
         .map((value) => Object.assign(document.createElement("option"), { value }))
     );
   }

@@ -16,7 +16,7 @@ async function seed(tasks = []) {
     await wait();
 }
 
-const projectTask = { exid: 'webapp', description: 'Build the web app', projects: [], metadata: { type: 'project' } };
+const projectTask = { exid: 'webapp', description: 'Build the web app', projects: [], metadata: { project: 'webapp' } };
 const member = { exid: 'T1', description: 'Login page', projects: ['webapp', 'client_portal'] };
 
 TestRunner.test('project-tasks: project-task rows are hidden, members shown', async () => {
@@ -29,7 +29,21 @@ TestRunner.test('project-tasks: project-task rows are hidden, members shown', as
 
 TestRunner.test('project-tasks: unmarked task whose exid matches a +tag stays visible', async () => {
     await seed([{ exid: 'webapp', description: 'Not marked', projects: [] }, member]);
-    TestRunner.assert(rowExids().includes('webapp'), 'only type:project tasks are hidden');
+    TestRunner.assert(rowExids().includes('webapp'), 'only tasks owning a tag (project:<tag>) are hidden');
+    await seed([]);
+});
+
+TestRunner.test('project-tasks: owner with a different exid is hidden; duplicate claim stays visible', async () => {
+    await seed([
+        { exid: 'T42', description: 'some webapp project', projects: [], creationDate: new Date(2026, 0, 1), metadata: { project: 'webapp-2026' } },
+        { exid: 'T44', description: 'second claim', projects: [], creationDate: new Date(2026, 0, 2), metadata: { project: 'webapp-2026' } },
+        { exid: 'T43', description: 'some task', projects: ['webapp-2026'] }
+    ]);
+    const exids = rowExids();
+    TestRunner.assert(!exids.includes('T42'), 'owning project-task hidden');
+    TestRunner.assert(exids.includes('T44'), 'duplicate claim shown as a plain task');
+    const link = list().querySelector('[data-exid="T43"] [data-project] a');
+    TestRunner.assertEquals(link.getAttribute('href'), '#project/webapp-2026', 'member links to the tag');
     await seed([]);
 });
 
