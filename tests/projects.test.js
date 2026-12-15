@@ -1,6 +1,7 @@
 // Projects view: derivation rules (utils/projects.js) and the projects timeline / detail pages
 import TimesheetDB from '../timesheetDb.js';
-import { buildProjects, groupProjectsByMonth, findProject, projectName, projectOptions } from '../utils/projects.js';
+import { buildProjects, groupProjectsByMonth, findProject, projectName, projectOptions, parseProjectInput, projectInputValue } from '../utils/projects.js';
+import { lineToTask, taskToLine } from '../todoTxtFormat.js';
 import '../projects/projects-page.js';
 import '../projects/project-detail.js';
 
@@ -38,6 +39,45 @@ function hoursEntry(id, task, hours, daysAgo = 1) {
 TestRunner.test('projects: name strips dashes and underscores', async () => {
     TestRunner.assertEquals(projectName('web_app-v2'), 'web app v2');
     TestRunner.assertEquals(projectName('NCBOA_-_test'), 'NCBOA test');
+});
+
+TestRunner.test('projects: todo.txt line with several +tags keeps every project', async () => {
+    const task = lineToTask('#m1 Ship it +site +mobile @work +site due:2026-02-01');
+    TestRunner.assertEquals(task.projects.join(' '), 'site mobile', 'all tags parsed, deduped');
+    TestRunner.assertEquals(task.description, 'Ship it', 'tags removed from description');
+    TestRunner.assertEquals(lineToTask('C++ refactor +a').projects.join(), 'a', 'mid-word + is not a tag');
+    TestRunner.assertEquals(taskToLine(task), '#m1 Ship it +site +mobile @work due:2026-02-01', 'round-trips');
+    TestRunner.assertEquals(taskToLine({ exid: 'L', description: 'Legacy', project: 'old' }), '#L Legacy +old', 'legacy project field');
+});
+
+TestRunner.test('projects: a task with several projects counts in each', async () => {
+    const projects = buildProjects([
+        { exid: 'a', projects: ['site', 'mobile'], complete: true },
+        { exid: 'b', projects: ['site'] },
+        { exid: 'c', project: 'mobile' }
+    ]);
+    TestRunner.assertEquals(findProject(projects, 'site').count, 2);
+    TestRunner.assertEquals(findProject(projects, 'mobile').count, 2, 'legacy project field still counted');
+    TestRunner.assertEquals(findProject(projects, 'mobile').done, 1);
+});
+
+TestRunner.test('projects: due defaults to the day after the project was entered', async () => {
+    const projects = buildProjects([
+        { exid: 'a', projects: ['late'], creationDate: new Date(2026, 4, 10, 15) },
+        { exid: 'b', projects: ['late'], creationDate: new Date(2026, 4, 12) },
+        { exid: 'c', projects: ['dated'], creationDate: new Date(2026, 4, 10), due: '2026-09-01' }
+    ], {}, {}, [{ tag: 'stored', created: new Date(2026, 11, 31, 9) }]);
+    TestRunner.assertEquals(findProject(projects, 'late').due, '2026-05-11', 'earliest task creation + 1 day');
+    TestRunner.assertEquals(findProject(projects, 'stored').due, '2027-01-01', 'stored project created + 1 day');
+    TestRunner.assertEquals(findProject(projects, 'dated').due, '2026-09-01', 'explicit due wins');
+});
+
+TestRunner.test('projects: project field input accepts several +tags', async () => {
+    TestRunner.assertEquals(parseProjectInput('+a +b').join(' '), 'a b');
+    TestRunner.assertEquals(parseProjectInput('my proj').join(' '), 'my_proj', 'plain text is one project');
+    TestRunner.assertEquals(parseProjectInput('').length, 0);
+    TestRunner.assertEquals(projectInputValue({ projects: ['a', 'b'] }), '+a +b');
+    TestRunner.assertEquals(projectInputValue({ projects: ['a'] }), 'a');
 });
 
 TestRunner.test('projects: progress, estimate, hours and due derive from tasks', async () => {
@@ -252,7 +292,7 @@ TestRunner.test('projects page: new project form creates projects (task only wit
     const beta = (await db.getAllTasks()).find(t => t.exid === 'np_beta');
     TestRunner.assert(beta, 'dedicated task created when description given');
     TestRunner.assertEquals(beta.description, 'Beta work');
-    TestRunner.assertEquals(beta.project, 'np_alpha', 'task tagged with parent');
+    TestRunner.assertEquals(beta.projects.join(' '), 'np_alpha', 'task tagged with parent');
     TestRunner.assertEquals(beta.due, dueIn(1));
     TestRunner.assertEquals(beta.estimate, '3h');
     TestRunner.assertEquals(findProject(appContext.projects.value, 'np_beta')?.parent, 'np_alpha', 'nested under parent');

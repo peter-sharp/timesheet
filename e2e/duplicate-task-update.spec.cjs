@@ -61,7 +61,7 @@ test.describe('Duplicate Task Update', () => {
     let tasks = await getTaskItems(page);
     expect(tasks.length).toBe(1);
     expect(tasks[0].exid).toBe('BATCH1');
-    expect(tasks[0].project).toBe('proj1');
+    expect(tasks[0].projects).toEqual(['proj1']);
 
     // Batch add including duplicate
     const input = page.locator('task-list input[name="taskRaw"]');
@@ -74,7 +74,7 @@ test.describe('Duplicate Task Update', () => {
     expect(tasks.length).toBe(2);
 
     const batch1 = tasks.find(t => t.exid === 'BATCH1');
-    expect(batch1.project).toBe('proj2');
+    expect(batch1.projects).toEqual(['proj2']);
     expect(batch1.client).toBe('client2');
 
     const batch2 = tasks.find(t => t.exid === 'BATCH2');

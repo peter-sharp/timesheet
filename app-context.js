@@ -14,7 +14,7 @@ const FILE_POLL_MS = 5000;
 // Unfinished tasks carry over while they have time logged within this many previous days with entries
 const CARRY_OVER_DAYS = 3;
 import { isEstimateMet } from './utils/estimate.js';
-import { buildProjects } from './utils/projects.js';
+import { buildProjects, taskProjects, extractProjects, parseProjectInput } from './utils/projects.js';
 
 // Pure function: calculate gaps between entries
 const calculateGaps = (entries) => entries.map((entry, i, arr) => {
@@ -801,9 +801,10 @@ customElements.define('app-context', class extends HTMLElement {
         const rawWithoutPriority = priorityMatch ? (raw || '').slice(priorityMatch[0].length) : (raw || '');
 
         // Extract all known patterns from raw input
-        const [exid, project, context, client, due, estimate, description] = extract(
-            [/#(\w+)/, /\+(\S+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
-            rawWithoutPriority
+        const { projects, rest } = extractProjects(rawWithoutPriority);
+        const [exid, context, client, due, estimate, description] = extract(
+            [/#(\w+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
+            rest
         );
         const taskExid = String(providedExid || exid || Date.now());
         const taskClient = providedClient || client;
@@ -842,7 +843,7 @@ customElements.define('app-context', class extends HTMLElement {
                     ? {
                         ...task,
                         client: taskClient || task.client,
-                        project: project || task.project,
+                        projects: projects.length ? projects : taskProjects(task),
                         context: context || task.context,
                         estimate: taskEstimate || task.estimate || '',
                         description: cleanDescription || task.description,
@@ -874,7 +875,7 @@ customElements.define('app-context', class extends HTMLElement {
                     ...archivedTask,
                     archived: false,
                     client: taskClient || archivedTask.client,
-                    project: project || archivedTask.project,
+                    projects: projects.length ? projects : taskProjects(archivedTask),
                     context: context || archivedTask.context,
                     estimate: taskEstimate || archivedTask.estimate || '',
                     description: cleanDescription || archivedTask.description,
@@ -888,7 +889,7 @@ customElements.define('app-context', class extends HTMLElement {
                 const newTask = {
                     exid: taskExid,
                     client: taskClient,
-                    project: project || '',
+                    projects,
                     context: context || '',
                     estimate: taskEstimate,
                     description: cleanDescription,
@@ -930,9 +931,10 @@ customElements.define('app-context', class extends HTMLElement {
             const rawWithoutPriority = priorityMatch ? (raw || '').slice(priorityMatch[0].length) : (raw || '');
 
             // Extract all known patterns from raw input
-            const [exid, project, context, client, due, estimate, description] = extract(
-                [/#(\w+)/, /\+(\S+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
-                rawWithoutPriority
+            const { projects, rest } = extractProjects(rawWithoutPriority);
+            const [exid, context, client, due, estimate, description] = extract(
+                [/#(\w+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
+                rest
             );
             const taskExid = String(exid || Date.now() + newTasks.length);
             const taskClient = client || '';
@@ -965,7 +967,7 @@ customElements.define('app-context', class extends HTMLElement {
                 updatedTasks.push({
                     ...existingTask,
                     client: taskClient || existingTask.client,
-                    project: project || existingTask.project,
+                    projects: projects.length ? projects : taskProjects(existingTask),
                     context: context || existingTask.context,
                     estimate: estimate || existingTask.estimate || '',
                     description: cleanDescription || existingTask.description,
@@ -978,7 +980,7 @@ customElements.define('app-context', class extends HTMLElement {
                 newTasks.push({
                     exid: taskExid,
                     client: taskClient,
-                    project: project || '',
+                    projects,
                     context: context || '',
                     estimate: estimate || '',
                     description: cleanDescription,
@@ -1092,11 +1094,11 @@ customElements.define('app-context', class extends HTMLElement {
     }
 
     // Edit task properties from the task detail screen. Blank values clear the field.
-    handleUpdateTask({ exid, description, project, context, client, due, estimate, priority }) {
+    handleUpdateTask({ exid, description, project, projects, context, client, due, estimate, priority }) {
         const clean = (value, sigil) => String(value ?? '').trim().replace(sigil, '');
         const changes = {
             description: clean(description),
-            project: clean(project, /^\+/).replace(/\s+/g, '_'),
+            projects: Array.isArray(projects) ? projects.filter(Boolean) : parseProjectInput(project),
             context: clean(context, /^@/).replace(/\s+/g, '_'),
             client: clean(client).replace(/\s+/g, '_'),
             due: clean(due),
@@ -1223,8 +1225,8 @@ customElements.define('app-context', class extends HTMLElement {
             const db = await TimesheetDB();
             const allTasks = await db.getAllTasks();
             const stored = await db.getAllProjects();
-            const tags = new Set([...allTasks.map(t => t.project), ...stored.map(p => p.tag)].filter(Boolean));
-            const relevant = allTasks.filter(t => t.project || tags.has(String(t.exid)));
+            const tags = new Set([...allTasks.flatMap(taskProjects), ...stored.map(p => p.tag)].filter(Boolean));
+            const relevant = allTasks.filter(t => taskProjects(t).length || tags.has(String(t.exid)));
             const entries = (await db.getEntriesByTasks(relevant.map(t => t.exid).filter(Boolean)))
                 .filter(e => e.start && e.end);
             const hoursByExid = entries.reduce((totals, e) => ({
@@ -1258,7 +1260,7 @@ customElements.define('app-context', class extends HTMLElement {
             if (text && !exists) {
                 await this.handleAddTask({ raw: text, exid: tag, estimate: String(estimate ?? '').trim() });
                 const applyChanges = t => String(t.exid) === tag
-                    ? { ...t, project: parentTag === tag ? '' : parentTag, due: dueDate, lastModified: new Date() }
+                    ? { ...t, projects: parentTag && parentTag !== tag ? [parentTag] : [], due: dueDate, lastModified: new Date() }
                     : t;
                 this.tasks.value = this.tasks.value.map(applyChanges);
                 this.todaysTasks.value = this.todaysTasks.value.map(applyChanges);

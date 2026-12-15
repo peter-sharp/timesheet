@@ -26,7 +26,7 @@ TestRunner.test('task detail: updateTask edits task properties in signal', async
     await wait();
     const task = appContext.tasks.value.find(t => t.exid === 'TD1');
     TestRunner.assertEquals(task.description, 'New description', 'description updated');
-    TestRunner.assertEquals(task.project, 'new_proj', 'project updated');
+    TestRunner.assertEquals(task.projects.join(' '), 'new_proj', 'project updated');
     TestRunner.assertEquals(task.context, 'office', 'context updated');
     TestRunner.assertEquals(task.client, 'globex', 'client updated');
     TestRunner.assertEquals(task.due, '2026-10-20', 'due updated');
@@ -40,7 +40,7 @@ TestRunner.test('task detail: updateTask clears blank fields and strips sigils',
     updateTask({ exid: 'TD2', description: 'Keep', project: '+my_proj', context: '@home', client: '', estimate: '', priority: '' });
     await wait();
     const task = appContext.tasks.value.find(t => t.exid === 'TD2');
-    TestRunner.assertEquals(task.project, 'my_proj', '+ stripped from project');
+    TestRunner.assertEquals(task.projects.join(' '), 'my_proj', '+ stripped from project');
     TestRunner.assertEquals(task.context, 'home', '@ stripped from context');
     TestRunner.assertEquals(task.client, '', 'client cleared');
     TestRunner.assertEquals(task.estimate, '', 'estimate cleared');
@@ -188,4 +188,24 @@ TestRunner.test('task detail: router slides forward into detail and back to list
 
     router.remove();
     window.location.hash = '';
+});
+
+TestRunner.test('task detail: updateTask with several +tags sets every project', async () => {
+    appContext.tasks.value = [{ exid: 'TD3', description: 'Multi', project: 'old' }];
+    updateTask({ exid: 'TD3', description: 'Multi', project: '+one +two' });
+    await wait();
+    const task = appContext.tasks.value.find(t => t.exid === 'TD3');
+    TestRunner.assertEquals(task.projects.join(' '), 'one two');
+});
+
+TestRunner.test('add task: raw input with several +tags keeps every project', async () => {
+    appContext.tasks.value = [];
+    appContext.dispatchEvent(new CustomEvent('updateState', {
+        detail: { type: 'addTask', raw: '#MP1 Two projects +alpha +beta @desk' }, bubbles: true
+    }));
+    await wait();
+    const task = appContext.tasks.value.find(t => t.exid === 'MP1');
+    TestRunner.assertEquals(task?.projects.join(' '), 'alpha beta');
+    TestRunner.assertEquals(task?.description, 'Two projects', 'no tags left in description');
+    TestRunner.assertEquals(task?.context, 'desk');
 });

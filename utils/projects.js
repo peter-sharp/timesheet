@@ -7,6 +7,44 @@ import { taskEstimate } from './estimate.js';
 
 export const projectName = (tag = '') => tag.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Project tags of a task; legacy records hold a single `project` string
+export const taskProjects = (task = {}) =>
+    Array.isArray(task.projects) ? task.projects.filter(Boolean) : (task.project ? [task.project] : []);
+
+export const hasProject = (task, tag) => taskProjects(task).includes(tag);
+
+// Pulls every whitespace-delimited `+tag` out of todo.txt text
+const PROJECT_RE = /(^|\s)\+(\S+)/g;
+export function extractProjects(text = '') {
+    const projects = [...new Set([...String(text).matchAll(PROJECT_RE)].map(m => m[2]))];
+    return { projects, rest: String(text).replace(PROJECT_RE, '$1') };
+}
+
+// Project field input: `+a +b` lists tags; plain text is a single name (spaces become `_`)
+export function parseProjectInput(value = '') {
+    const text = String(value ?? '').trim();
+    if (!text) return [];
+    if (!text.startsWith('+')) return [text.replace(/\s+/g, '_')];
+    return extractProjects(text).projects;
+}
+
+// Value for a project field: a lone tag as-is, several as `+a +b`
+export function projectInputValue(task) {
+    const tags = taskProjects(task);
+    return tags.length > 1 ? tags.map(tag => `+${tag}`).join(' ') : tags[0] || '';
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const isoDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+// Default project due date: the day after the project was first entered into the app
+export function defaultProjectDue(entered) {
+    const date = entered ? new Date(entered) : null;
+    if (!date || isNaN(date)) return '';
+    date.setDate(date.getDate() + 1);
+    return isoDay(date);
+}
+
 const isComplete = (task) => !!task.complete || task.status === 'complete';
 const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
 
@@ -19,14 +57,21 @@ const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
  */
 export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}, stored = []) {
     const storedByTag = Object.fromEntries(stored.filter(p => p?.tag).map(p => [p.tag, p]));
-    const tags = [...new Set([...tasks.map(t => t.project), ...Object.keys(storedByTag)].filter(Boolean))];
+    const tags = [...new Set([...tasks.flatMap(taskProjects), ...Object.keys(storedByTag)].filter(Boolean))];
     const tagSet = new Set(tags);
     const dedicated = Object.fromEntries(
         tasks.filter(t => t.exid && tagSet.has(String(t.exid))).map(t => [String(t.exid), t])
     );
     const parentOf = (tag) => {
-        const parent = dedicated[tag]?.project || storedByTag[tag]?.parent;
+        const parent = taskProjects(dedicated[tag]).find(p => p !== tag) || storedByTag[tag]?.parent;
         return parent && parent !== tag ? parent : '';
+    };
+
+    // When a project was first entered: when it was stored, else its earliest task creation
+    const enteredAt = (tag, task, members) => {
+        const dates = [storedByTag[tag]?.created, task?.creationDate, ...members.map(t => t.creationDate)]
+            .filter(Boolean).map(d => new Date(d)).filter(d => !isNaN(d));
+        return dates.length ? new Date(Math.min(...dates)) : null;
     };
 
     const build = (tag, seen) => {
@@ -35,7 +80,7 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
         const nextSeen = new Set([...seen, tag, ...childTags]);
         const children = childTags.map(t => build(t, nextSeen));
         // Dedicated tasks of child projects are counted through the child
-        const members = tasks.filter(t => t.project === tag && !childTags.includes(String(t.exid)));
+        const members = tasks.filter(t => hasProject(t, tag) && !childTags.includes(String(t.exid)));
         const own = {
             count: members.length,
             done: members.filter(isComplete).length,
@@ -63,7 +108,9 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
             estimate: sum('estimate'),
             hours: sum('hours'),
             lastEntry: entryDates.length ? new Date(Math.max(...entryDates)) : null,
-            due: task?.due || storedByTag[tag]?.due || latest([...members.map(t => t.due), ...children.map(c => c.due)])
+            due: task?.due || storedByTag[tag]?.due
+                || latest([...members.map(t => t.due), ...children.map(c => c.due)])
+                || defaultProjectDue(enteredAt(tag, task, members))
         };
     };
 

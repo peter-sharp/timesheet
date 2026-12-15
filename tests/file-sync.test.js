@@ -128,7 +128,7 @@ TestRunner.test('file sync: external edits, removals and exid-less lines are app
 
   const milk = appContext.tasks.value.find(t => t.description === 'Buy milk');
   TestRunner.assert(milk, 'exid-less line becomes a task');
-  TestRunner.assertEquals(milk.project, 'home', 'project parsed');
+  TestRunner.assertEquals(milk.projects.join(' '), 'home', 'project parsed');
   TestRunner.assert(todo.text.includes(`#${milk.exid} Buy milk`), `exid written back, got ${todo.text}`);
 
   // Deleting a line in the editor archives the task
