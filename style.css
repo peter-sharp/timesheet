@@ -115,6 +115,11 @@
 .project-detail__timer { gap: var(--space-3, 0.5rem); }
 .project-detail__entry { flex-wrap: wrap; justify-content: space-between; gap: var(--space-3, 0.5rem); align-items: center; }
 .project-detail__entry select { max-width: 100%; }
+.project-detail__edit, .project-detail__add { flex-wrap: wrap; gap: var(--space-3, 0.5rem); align-items: flex-end; }
+.project-detail__add input { flex: 1; min-width: 10rem; }
+.project-detail__error { color: #ffb3b3; }
+.project-detail__task { gap: var(--space-3, 0.5rem); align-items: center; }
+.project-detail__task task-status { font-size: 1rem; }
 html {
   font-size: 112.5%;
   width: 100%;

@@ -13,7 +13,7 @@ const ROUTE = "#task/";
 const template = document.createElement("template");
 template.innerHTML = /*html*/ `
 <div class="stack">
-    <a href="#tasks" class="task-detail__back">&#x2039; Back to tasks</a>
+    <a href="#tasks" class="task-detail__back" data-return>&#x2039; Back</a>
     <p data-not-found hidden>Task not found.</p>
     <form class="stack task-detail__form" hidden>
         <div class="row task-detail__header">
@@ -61,7 +61,7 @@ template.innerHTML = /*html*/ `
         </div>
         <div class="row">
             <button type="submit">Save</button>
-            <a href="#tasks">Cancel</a>
+            <a href="#tasks" data-return>Cancel</a>
         </div>
     </form>
 </div>`;
@@ -86,6 +86,7 @@ class TaskDetail extends HTMLElement {
   #form;
   #loop;
   #renderedExid = null;
+  #requestedExid = null;
 
   // Built on first connect, since document.createElement forbids children in the constructor
   #build() {
@@ -100,7 +101,7 @@ class TaskDetail extends HTMLElement {
         FIELDS.map((name) => [name, this.#form.elements[name].value.trim()])
       );
       emitEvent(this, "updateTask", { exid, ...changes });
-      window.location.hash = "#tasks";
+      window.location.hash = this.#returnHash;
     });
     this.#form.addEventListener("click", (ev) => {
       const btn = ev.target.closest('button[name="start"], button[name="stop"]');
@@ -110,13 +111,27 @@ class TaskDetail extends HTMLElement {
     this.#form.elements.estimate.addEventListener("input", () => this.renderTiming());
   }
 
+  // Page to return to on Back/Cancel/Save: the route the task was opened from (e.g. its project page)
+  #returnHash = "#tasks";
+  #lastHash = "";
+  #trackReturn() {
+    const hash = window.location.hash;
+    if (hash.startsWith(ROUTE) && !this.#lastHash.startsWith(ROUTE)) {
+      this.#returnHash = this.#lastHash.length > 1 ? this.#lastHash : "#tasks";
+      this.querySelectorAll("[data-return]").forEach((link) => link.setAttribute("href", this.#returnHash));
+    }
+    this.#lastHash = hash;
+  }
+
   #handleHashChange = () => {
+    this.#trackReturn();
     this.render(true);
   };
 
   connectedCallback() {
     if (!this.#form) this.#build();
     window.addEventListener("hashchange", this.#handleHashChange);
+    if (!window.location.hash.startsWith(ROUTE)) this.#lastHash = window.location.hash;
     this.dispatchEvent(
       new ContextRequestEvent(
         "state",
@@ -184,6 +199,11 @@ class TaskDetail extends HTMLElement {
     this.querySelector("[data-not-found]").hidden = !!task;
     if (!task) {
       this.#renderedExid = null;
+      // Not held in memory (e.g. an old archived task opened from its project): load it once
+      if (this.#requestedExid !== exid) {
+        this.#requestedExid = exid;
+        emitEvent(this, "loadTask", { exid });
+      }
       return;
     }
     this.renderTiming();

@@ -4,7 +4,8 @@ import { ContextRequestEvent } from '../utils/Context.js';
 import { effect } from '../utils/Signal.js';
 import emitEvent from '../utils/emitEvent.js';
 import round1dp from '../utils/round1dp.js';
-import { findProject } from '../utils/projects.js';
+import { findProject, projectName, taskProjects } from '../utils/projects.js';
+import '../tasks/task-status.js';
 import { projectCard, formatDue } from './projects-page.js';
 
 const ROUTE = '#project/';
@@ -16,9 +17,20 @@ template.innerHTML = /*html*/`
     <p data-missing hidden>Project not found.</p>
     <div class="stack" data-found hidden>
         <h3 class="h4 margin-0" data-name></h3>
+        <form class="row project-detail__edit" data-edit>
+            <div class="input-group">
+                <label for="projectDetailName">Name</label>
+                <input id="projectDetailName" name="name" type="text" required autocomplete="off">
+            </div>
+            <div class="input-group">
+                <label for="projectDetailDue">Due</label>
+                <input id="projectDetailDue" name="due" type="date">
+            </div>
+            <button type="submit">Save</button>
+        </form>
+        <p class="project-detail__error margin-0" data-error role="alert" hidden></p>
         <dl class="stats-goals">
             <div><dt>Progress</dt><dd data-stat="progress"></dd></div>
-            <div><dt>Due</dt><dd data-stat="due"></dd></div>
             <div><dt>Time spent</dt><dd data-stat="hours"></dd></div>
             <div><dt>Estimate</dt><dd data-stat="estimate"></dd></div>
         </dl>
@@ -38,6 +50,11 @@ template.innerHTML = /*html*/`
         </section>
         <section class="stack" data-tasks>
             <h4 class="h5">Tasks</h4>
+            <form class="row project-detail__add" data-add-task>
+                <input name="description" type="text" aria-label="New task" placeholder="Add a task…" required autocomplete="off">
+                <button type="submit">Add</button>
+            </form>
+            <select name="link" aria-label="Link existing task"></select>
             <ul class="unstyled-list stack project-detail__tasks"></ul>
         </section>
     </div>
@@ -58,10 +75,13 @@ const entryLabel = (entry) => {
 customElements.define('project-detail', class extends HTMLElement {
     #projects;
     #tasks;
-    #allTasks;
     #newEntry;
     #entries;
     #projectEntries;
+    #projectError;
+    #linkableTasks;
+    #renderedTag = null;
+    #pendingTag = '';
     #unsubscribeSignals;
     #unsubscribeEntries;
     #unsubscribeState;
@@ -72,14 +92,21 @@ customElements.define('project-detail', class extends HTMLElement {
         this.dispatchEvent(new ContextRequestEvent('state', (state, unsubscribe) => {
             this.#projects = state.projects;
             this.#tasks = state.tasks;
-            this.#allTasks = state.allTasksWithDeleted;
             this.#newEntry = state.newEntry;
             this.#entries = state.entries;
             this.#projectEntries = state.projectEntries;
+            this.#projectError = state.projectError;
+            this.#linkableTasks = state.linkableTasks;
             this.#unsubscribeState = unsubscribe;
             this.#unsubscribeSignals?.();
-            this.#unsubscribeSignals = effect(() => this.#render(),
-                ...[this.#projects, this.#tasks, this.#allTasks, this.#newEntry, this.#projectEntries].filter(Boolean));
+            const unsubscribeRender = effect(() => this.#render(),
+                ...[this.#projects, this.#tasks, this.#newEntry, this.#projectEntries,
+                    this.#projectError, this.#linkableTasks].filter(Boolean));
+            // Task edits (status, adds) change project totals: reload them while this page is open
+            const unsubscribeTasks = effect(() => {
+                if (tagFromHash(window.location.hash)) emitEvent(this, 'loadProjects');
+            }, ...[this.#tasks].filter(Boolean));
+            this.#unsubscribeSignals = () => { unsubscribeRender(); unsubscribeTasks(); };
             // Logged time changes totals and the uncategorized list: reload them while this page is open
             this.#unsubscribeEntries?.();
             if (this.#entries) {
@@ -94,6 +121,45 @@ customElements.define('project-detail', class extends HTMLElement {
             const tag = tagFromHash(window.location.hash);
             const exid = findProject(this.#projects?.value || [], tag)?.task?.exid;
             if (btn && exid != null) emitEvent(this, `${btn.name}Task`, { exid: String(exid) });
+        });
+        const editForm = this.querySelector('form[data-edit]');
+        editForm.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const tag = tagFromHash(window.location.hash);
+            const { name, due } = editForm.elements;
+            // Only send what changed: an untouched due may be a derived default
+            const changes = {
+                ...(name.value.trim() !== name.defaultValue ? { name: name.value.trim() } : {}),
+                ...(due.value !== due.defaultValue ? { due: due.value } : {})
+            };
+            if (!tag || !Object.keys(changes).length) return;
+            if ('name' in changes) this.#pendingTag = changes.name.replace(/^\+/, '').replace(/\s+/g, '_');
+            emitEvent(this, 'updateProject', { tag, ...changes });
+        });
+        const addForm = this.querySelector('form[data-add-task]');
+        addForm.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const tag = tagFromHash(window.location.hash);
+            const raw = addForm.elements.description.value.trim();
+            if (!tag || !raw) return;
+            emitEvent(this, 'addTask', { raw, exid: '', client: '', project: tag });
+            addForm.reset();
+        });
+        const tasksSection = this.querySelector('[data-tasks]');
+        tasksSection.addEventListener('change', (ev) => {
+            if (ev.target.name === 'link') {
+                const tag = tagFromHash(window.location.hash);
+                if (ev.target.value && tag) emitEvent(this, 'linkProjectTask', { exid: ev.target.value, tag });
+                ev.target.value = '';
+                return;
+            }
+            if (ev.target.name !== 'complete') return;
+            const exid = ev.target.closest('li[data-exid]')?.dataset.exid;
+            if (exid) emitEvent(this, 'taskStatusChanged', { exid, status: ev.target.checked ? 'complete' : 'not-started' });
+        });
+        tasksSection.addEventListener('taskStatusChange', (ev) => {
+            const exid = ev.target.closest('li[data-exid]')?.dataset.exid;
+            if (exid && ev.detail?.status) emitEvent(this, 'taskStatusChanged', { exid, status: ev.detail.status });
         });
         this.querySelector('[data-uncategorized]').addEventListener('change', (ev) => {
             const select = ev.target.closest('select');
@@ -126,7 +192,21 @@ customElements.define('project-detail', class extends HTMLElement {
     #render() {
         const tag = tagFromHash(window.location.hash);
         if (!tag) return;
-        const project = findProject(this.#projects?.value || [], tag);
+        const projects = this.#projects?.value || [];
+        const error = this.#projectError?.value || '';
+        const errorEl = this.querySelector('[data-error]');
+        errorEl.textContent = error;
+        errorEl.hidden = !error;
+        if (error) this.#pendingTag = '';
+        // After a rename, follow the project to its new tag once it's listed
+        if (this.#pendingTag && this.#pendingTag !== tag && findProject(projects, this.#pendingTag)) {
+            const next = this.#pendingTag;
+            this.#pendingTag = '';
+            window.location.hash = `${ROUTE}${encodeURIComponent(next)}`;
+            window.dispatchEvent(new Event('hashchange'));
+            return;
+        }
+        const project = findProject(projects, tag);
         this.querySelector('[data-missing]').hidden = !!project;
         this.querySelector('[data-found]').hidden = !project;
         if (!project) return;
@@ -134,19 +214,16 @@ customElements.define('project-detail', class extends HTMLElement {
         this.querySelector('[data-name]').textContent = project.name;
         const stat = (name, text) => { this.querySelector(`[data-stat="${name}"]`).textContent = text; };
         stat('progress', `${project.done}/${project.count} done (${Math.round(project.progress * 100)}%)`);
-        stat('due', formatDue(project.due) || 'None');
+        this.#renderEditForm(tag, project);
         const uncategorized = round1dp(project.uncategorized || 0);
         stat('hours', `${round1dp(project.hours)}h${uncategorized > 0 ? ` (${uncategorized}h uncategorized)` : ''}`);
         stat('estimate', `${round1dp(project.estimate)}h`);
 
-        // Task detail edits tasks held in memory: today's list plus recent tasks
-        const editable = new Set([...(this.#tasks?.value || []), ...(this.#allTasks?.value || [])]
-            .filter(t => t && !t.deleted).map(t => String(t.exid)));
-        const taskHref = (task) => editable.has(String(task.exid)) ? `#task/${encodeURIComponent(task.exid)}` : '';
-
+        // Task detail loads any task (incl. archived) on demand
+        const taskHref = (task) => `#task/${encodeURIComponent(task.exid)}`;
         const dedicated = this.querySelector('[data-dedicated]');
-        dedicated.hidden = !(project.task && taskHref(project.task));
-        if (!dedicated.hidden) dedicated.querySelector('a').href = taskHref(project.task);
+        dedicated.hidden = !project.task;
+        if (project.task) dedicated.querySelector('a').href = taskHref(project.task);
 
         // Timer logs to the project-task (uncategorized until moved to a member task)
         const timer = this.querySelector('[data-timer]');
@@ -182,16 +259,58 @@ customElements.define('project-detail', class extends HTMLElement {
             return li;
         }));
 
+        this.#renderLinkOptions(tag, project);
         this.querySelector('[data-tasks] ul').replaceChildren(...project.tasks.map(task => {
             const li = document.createElement('li');
-            li.className = isComplete(task) ? 'project-detail__task--done' : '';
-            const href = taskHref(task);
-            li.append(Object.assign(document.createElement(href ? 'a' : 'span'), {
-                ...(href ? { href } : {}),
+            li.className = `row project-detail__task${isComplete(task) ? ' project-detail__task--done' : ''}`;
+            li.dataset.exid = task.exid;
+            const status = document.createElement('task-status');
+            status.setAttribute('status', task.status || (isComplete(task) ? 'complete' : 'not-started'));
+            status.append(Object.assign(document.createElement('input'), {
+                type: 'checkbox', name: 'complete', checked: isComplete(task)
+            }));
+            const span = document.createElement('span');
+            span.append(Object.assign(document.createElement('a'), {
+                href: taskHref(task),
                 textContent: task.description || task.exid
             }));
-            if (task.due) li.append(` due ${formatDue(task.due)}`);
+            if (task.due) span.append(` due ${formatDue(task.due)}`);
+            li.append(status, span);
             return li;
         }));
+    }
+
+    // Refill name/due on navigation, or after a save while the user isn't mid-edit
+    #renderEditForm(tag, project) {
+        const { name, due } = this.querySelector('form[data-edit]').elements;
+        const dirty = [name, due].some(input => input.value !== input.defaultValue);
+        if (this.#renderedTag === tag && dirty) return;
+        this.#renderedTag = tag;
+        name.defaultValue = name.value = projectName(tag);
+        due.defaultValue = due.value = project.due || '';
+    }
+
+    // Open tasks not in this project: unassigned first, then other projects' tasks
+    #renderLinkOptions(tag, project) {
+        const select = this.querySelector('select[name="link"]');
+        const own = new Set([project.task, ...project.tasks].filter(Boolean).map(t => String(t.exid)));
+        const candidates = (this.#linkableTasks?.value || [])
+            .filter(t => !own.has(String(t.exid)) && !taskProjects(t).includes(tag));
+        const option = (task) => Object.assign(document.createElement('option'), {
+            value: task.exid,
+            textContent: task.description || task.exid
+        });
+        const group = (label, tasks) => {
+            if (!tasks.length) return [];
+            const optgroup = Object.assign(document.createElement('optgroup'), { label });
+            optgroup.append(...tasks.map(option));
+            return [optgroup];
+        };
+        select.replaceChildren(
+            Object.assign(document.createElement('option'), { value: '', textContent: 'Link existing task…' }),
+            ...group('No project', candidates.filter(t => !taskProjects(t).length)),
+            ...group('Other projects', candidates.filter(t => taskProjects(t).length))
+        );
+        select.hidden = !candidates.length;
     }
 });

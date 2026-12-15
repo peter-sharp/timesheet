@@ -2,6 +2,22 @@
 
 ## Features Implemented
 
+### ✅ Edit projects and their tasks from the project page (v1.35.0)
+
+- Project detail: **Name** / **Due** form (replaces the read-only Due stat). Only changed fields are sent to
+  `updateProject({ tag, name?, due? })`. Renaming retags every task (today's, stored, archived), the project-task's
+  `project:<tag>` and sub-projects' parent tag, then the page follows the new tag. A name already used by any tag sets
+  the new `projectError` signal and changes nothing. A due date on a tag-only project creates its project-task
+  (`addProject`); a blank due clears an owner's explicit due.
+- Tasks list: per-task status (`task-status`; off-today tasks are written to the DB without joining today), every task
+  links to task detail (task detail now `loadTask`s tasks not held in memory), **Add a task** (tagged with the
+  project, joins today), **Link existing task** picker from the new `linkableTasks` signal (open, non-project tasks;
+  no-project tasks first, then other projects' tasks) via `linkProjectTask({ exid, tag })`.
+- `knownTasks` / `changeTasks` helpers in `app-context.js`; `loadProjects` merges today's in-memory tasks over DB copies.
+- Task detail **Back**/**Cancel**/**Save** return to the page it was opened from (e.g. the project page; v1.35.1).
+- E2E: `e2e/project-edit.spec.cjs` (rename, clash error, tick done, add/link, archived task round-trip). Not yet run:
+  `server.js` (Playwright's webServer) is gitignored, so it is absent in fresh clones.
+
 ### ✅ Project-tasks own their tag via `project:<tag>` (v1.34.0)
 
 - Replaces the `type:project` marker (never released; DB v11 rewritten in place): `metadata.project` both marks a
