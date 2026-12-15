@@ -14,7 +14,9 @@
   project, joins today), **Link existing task** picker from the new `linkableTasks` signal (open, non-project tasks;
   no-project tasks first, then other projects' tasks) via `linkProjectTask({ exid, tag })`.
 - `knownTasks` / `changeTasks` helpers in `app-context.js`; `loadProjects` merges today's in-memory tasks over DB copies.
-- TODO: task detail **Save**/**Back** still return to `#tasks`, not the project page.
+- Task detail **Back**/**Cancel**/**Save** return to the page it was opened from (e.g. the project page; v1.35.1).
+- E2E: `e2e/project-edit.spec.cjs` (rename, clash error, tick done, add/link, archived task round-trip). Not yet run:
+  `server.js` (Playwright's webServer) is gitignored, so it is absent in fresh clones.
 
 ### ✅ Project-tasks own their tag via `project:<tag>` (v1.34.0)
 

@@ -56,7 +56,7 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 #### Editing Tasks
 - Each task row ends with a chevron (›), always the right-most icon; it opens the **Edit task** screen (`#task/<id>`)
 - Tasks off today's list (e.g. project-tasks, archived tasks opened from a project page) can be edited too; ones not held in memory are loaded on demand, and saving writes them straight to IndexedDB
-- Edit description, project (several as `+a +b`; suggestions: known project tags), context, client, priority, due date and estimate; **Save** returns to the task list
+- Edit description, project (several as `+a +b`; suggestions: known project tags), context, client, priority, due date and estimate; **Back**, **Cancel** and **Save** return to the page it was opened from (the task list, or e.g. a project page)
 - The edit screen slides in from the right and slides back out on return (off when reduced motion is preferred)
 - Blank fields clear the property; the task ID is read-only
 - Play/pause button next to the task ID starts/stops timing the task without leaving the screen

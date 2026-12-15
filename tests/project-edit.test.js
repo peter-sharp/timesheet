@@ -155,3 +155,21 @@ TestRunner.test('task detail: loads a task that is not held in memory', async ()
     taskDetail.remove();
     window.location.hash = '';
 });
+
+TestRunner.test('task detail: Back and Save return to the project page it was opened from', async () => {
+    await seed([{ exid: 'rt_t1', description: 'Member', projects: ['ret'], lastModified: old }]);
+    const taskDetail = document.createElement('task-detail');
+    appContext.append(taskDetail);
+    window.location.hash = '#project/ret';
+    window.dispatchEvent(new Event('hashchange'));
+    window.location.hash = '#task/rt_t1';
+    window.dispatchEvent(new Event('hashchange'));
+    await wait(300);
+    TestRunner.assertEquals(taskDetail.querySelector('.task-detail__back').getAttribute('href'), '#project/ret', 'Back points to project');
+    const form = taskDetail.querySelector('form');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await wait();
+    TestRunner.assertEquals(window.location.hash, '#project/ret', 'Save returns to project');
+    taskDetail.remove();
+    window.location.hash = '';
+});
