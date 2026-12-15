@@ -112,6 +112,9 @@
 .project-card progress, .project-detail progress { width: 100%; height: 6px; accent-color: var(--color-success); }
 .project-card__children { font-size: 0.85em; padding-left: var(--space-3); border-left: 1px solid var(--color-text-muted); }
 .project-detail__task--done { text-decoration: line-through; color: var(--color-text-muted); }
+.project-detail__timer { gap: var(--space-3, 0.5rem); }
+.project-detail__entry { flex-wrap: wrap; justify-content: space-between; gap: var(--space-3, 0.5rem); align-items: center; }
+.project-detail__entry select { max-width: 100%; }
 html {
   font-size: 112.5%;
   width: 100%;
@@ -317,7 +320,22 @@ mark.search-highlight {
 .task-item--archived-result .task-item__description {
   margin: 0;
 }
-.task-item__add-to-today {
+.task-item--project-result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.5rem);
+  padding: 0.4em 0.6em;
+}
+.task-item--project-result .task-item__content {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+}
+.task-item__details [data-project] a {
+  color: inherit;
+}
+.task-item__add-to-today,
+.task-item--project-result button {
   background: none;
   border: 1px solid rgba(255,255,255,0.2);
   color: var(--color-text-muted);
@@ -328,7 +346,8 @@ mark.search-highlight {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.task-item__add-to-today:hover {
+.task-item__add-to-today:hover,
+.task-item--project-result button:hover {
   background: rgba(255,255,255,0.08);
   color: var(--color-text);
 }

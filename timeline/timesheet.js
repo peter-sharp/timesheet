@@ -11,6 +11,7 @@ import format24hour from "../utils/format24Hour.js";
 import emitEvent from "../utils/emitEvent.js";
 import dayRibbon, { exidColor, formatShortDuration, MIN_GAP_MS } from "../utils/dayRibbon.js";
 import "./gap-menu.js";
+import { isProjectTask } from "../utils/projects.js";
 
 const template = document.createElement('template');
 template.innerHTML = /*html*/`<div class="wrapper__inner" id=timesheet>
@@ -28,7 +29,7 @@ template.innerHTML = /*html*/`<div class="wrapper__inner" id=timesheet>
                 </div>
                 <div class="input-group">
                     <label for="newTask">Task: </label>
-                    <input id="newTask" type="text" name="task">
+                    <input id="newTask" type="text" name="task" list="entryTasks" autocomplete="off">
                 </div>
                 <div class="input-group">
                     <label for="newStart">Time Start: </label>
@@ -64,6 +65,7 @@ template.innerHTML = /*html*/`<div class="wrapper__inner" id=timesheet>
         <button type="button" class="load-more-btn" data-load-more>&#x25BC; Load previous day</button>
     </div>
 
+<datalist id="entryTasks"></datalist>
 <!-- TODO add hidden button to save data -->
 
     <gap-menu></gap-menu>
@@ -91,7 +93,7 @@ entryRow.innerHTML = /*html*/`
         </div>
         <div class="input-group input-group--wide">
             <label for="entryTask">Task: </label>
-            <input id="entryTask" type="text" name="task">
+            <input id="entryTask" type="text" name="task" list="entryTasks" autocomplete="off">
         </div>
         <div class="input-group input-group--wide">
             <label for="entryAnnotation">Annotation: </label>
@@ -178,6 +180,10 @@ class Timesheet extends HTMLElement {
                 this.#tasks,
                 this.#durationTotal,
                 this.#durationTotalGaps
+            );
+            this.#unsubscribe.datalist = effect(
+                this.renderTaskDatalist.bind(this),
+                ...[this.#tasks, this.#allTasks].filter(Boolean)
             );
             this.#unsubscribe.indexTasks = effect(
                 this.indexTasks.bind(this),
@@ -275,6 +281,7 @@ class Timesheet extends HTMLElement {
         this.#unsubscribe.signals?.();
         this.#unsubscribe.state?.();
         this.#unsubscribe.indexTasks?.();
+        this.#unsubscribe.datalist?.();
         this.#unsubscribe.historical?.();
     }
 
@@ -447,6 +454,25 @@ class Timesheet extends HTMLElement {
         if (isNaN(start) || isNaN(end)) return;
         this.gapMenu.tasks = this.gapFillTasks();
         this.gapMenu.open({ start, end, anchor: gapEl });
+    }
+
+    /**
+     * Task suggestions for entry task fields: today's tasks, then recent ones, then project-tasks
+     * (time logged on a project-task is uncategorized until moved to a member task).
+     */
+    renderTaskDatalist() {
+        const datalist = this.querySelector('#entryTasks');
+        if (!datalist) return;
+        const tasks = this.gapFillTasks()
+            // Skip blank tasks (numeric-only exid with no description)
+            .filter((task) => !(/^\d{10,}$/.test(String(task.exid)) && !task.description));
+        const ordered = [...tasks.filter((task) => !isProjectTask(task)), ...tasks.filter(isProjectTask)];
+        datalist.replaceChildren(...ordered.map((task) => {
+            const option = document.createElement('option');
+            option.value = task.exid;
+            option.textContent = [`#${task.exid}`, task.description, isProjectTask(task) ? '(project)' : ''].filter(Boolean).join(' ');
+            return option;
+        }));
     }
 
     /** Today's tasks (most time logged first), then recently used ones; completed tasks last. */

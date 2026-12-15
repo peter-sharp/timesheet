@@ -1,5 +1,5 @@
 import {ContextProvider} from './utils/Context.js';
-import signal from './utils/Signal.js';
+import signal, { effect } from './utils/Signal.js';
 import store from './timesheetStore.js';
 import TimesheetDB from './timesheetDb.js';
 import calcDuration from './utils/calcDuration.js';
@@ -14,7 +14,7 @@ const FILE_POLL_MS = 5000;
 // Unfinished tasks carry over while they have time logged within this many previous days with entries
 const CARRY_OVER_DAYS = 3;
 import { isEstimateMet } from './utils/estimate.js';
-import { buildProjects, taskProjects, extractProjects, parseProjectInput } from './utils/projects.js';
+import { buildProjects, taskProjects, extractProjects, parseProjectInput, isProjectTask, markProjectTask, projectName, projectOwners } from './utils/projects.js';
 
 // Pure function: calculate gaps between entries
 const calculateGaps = (entries) => entries.map((entry, i, arr) => {
@@ -122,6 +122,12 @@ customElements.define('app-context', class extends HTMLElement {
     // Derived project summaries (see utils/projects.js) and the projects timeline page offset
     projects = signal([])
     projectsOffset = signal(0)
+    // Every known project tag: task +tags plus tags owned by project-tasks (`project:<tag>`)
+    projectTags = signal([])
+    // Exids of the tasks owning a project tag (first claim wins; duplicates stay plain tasks)
+    projectTaskExids = signal([])
+    // Completed entries logged on the project-task shown on the project page (uncategorized time)
+    projectEntries = signal([])
 
     stateProvider = new ContextProvider(this, 'state', {
         settings: this.settings,
@@ -146,7 +152,10 @@ customElements.define('app-context', class extends HTMLElement {
         archivedSearchResults: this.archivedSearchResults,
         taskPastTotals: this.taskPastTotals,
         projects: this.projects,
-        projectsOffset: this.projectsOffset
+        projectsOffset: this.projectsOffset,
+        projectTags: this.projectTags,
+        projectTaskExids: this.projectTaskExids,
+        projectEntries: this.projectEntries
     });
 
     connectedCallback() {
@@ -405,6 +414,10 @@ customElements.define('app-context', class extends HTMLElement {
         this.todaysTasks.value = await db.getTodaysTasks();
         this.allTasksWithDeleted.value = await db.getAllTasksIncludingDeleted(500);
 
+        // Project tags follow task changes
+        this._unsubProjectTags?.();
+        this._unsubProjectTags = effect(() => this.refreshProjectTags(), this.tasks, this.allTasksWithDeleted);
+
         // Initial file sync when app loads (idle)
         this.scheduleFileSync();
     }
@@ -532,6 +545,14 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleFillGap(data);
                 break;
             case 'startTask':
+                // Tasks off today's list (e.g. a project-task started from its project page) join it first
+                if (!this.tasks.value.some(t => String(t.exid) === String(data.exid))) {
+                    this.ensureTask(String(data.exid)).then(() => {
+                        this.handleStartTask(data);
+                        this.persistState();
+                    });
+                    return;
+                }
                 this.handleStartTask(data);
                 break;
             case 'stopTask':
@@ -554,7 +575,7 @@ customElements.define('app-context', class extends HTMLElement {
                 break;
             case 'updateTask':
                 this.handleUpdateTask(data);
-                break;
+                break; // tasks off today's list are written to the DB by the handler
             case 'taskComplete':
                 this.handleTaskComplete(data);
                 break;
@@ -588,9 +609,15 @@ customElements.define('app-context', class extends HTMLElement {
             case 'loadProjects':
                 this.handleLoadProjects(data);
                 return; // skip persistState — projects are derived read-only data
+            case 'loadProjectEntries':
+                this.handleLoadProjectEntries(data);
+                return; // skip persistState — read-only
+            case 'reassignEntry':
+                this.handleReassignEntry(data);
+                return; // persists itself
             case 'addProject':
                 this.handleAddProject(data);
-                return; // persists itself once the (optional) dedicated task is added
+                return; // persists itself once the project-task is saved
             default:
                 console.log('Unhandled event type:', type);
         }
@@ -794,18 +821,20 @@ customElements.define('app-context', class extends HTMLElement {
         this.recalculateTotals();
     }
 
-    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate }) {
+    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject }) {
         // Extract todo.txt priority notation e.g. "(A) task description"
         const priorityMatch = (raw || '').match(/^\(([A-Z])\)\s*/);
         const inputPriority = priorityMatch ? priorityMatch[1] : undefined;
         const rawWithoutPriority = priorityMatch ? (raw || '').slice(priorityMatch[0].length) : (raw || '');
 
         // Extract all known patterns from raw input
-        const { projects, rest } = extractProjects(rawWithoutPriority);
+        const { projects: rawProjects, rest } = extractProjects(rawWithoutPriority);
         const [exid, context, client, due, estimate, description] = extract(
             [/#(\w+)/, /@(\S+)/, /\bclient:(\w+)/, /\bdue:(\S+)/, /\bestimate:(\S+)/],
             rest
         );
+        // Add form's Project field ("+a +b", or plain text = one project) adds to +tags typed in the raw text
+        const projects = [...new Set([...rawProjects, ...parseProjectInput(providedProject)])];
         const taskExid = String(providedExid || exid || Date.now());
         const taskClient = providedClient || client;
         const taskEstimate = String(providedEstimate || estimate || '');
@@ -1106,10 +1135,18 @@ customElements.define('app-context', class extends HTMLElement {
             priority: clean(priority).toUpperCase().slice(0, 1) || undefined,
             lastModified: new Date()
         };
-        const applyChanges = t => t.exid === exid ? { ...t, ...changes } : t;
+        const matches = t => String(t.exid) === String(exid);
+        const applyChanges = t => matches(t) ? { ...t, ...changes } : t;
+        const inToday = this.tasks.value.some(matches);
         this.tasks.value = this.tasks.value.map(applyChanges);
         this.todaysTasks.value = this.todaysTasks.value.map(applyChanges);
         this.allTasksWithDeleted.value = this.allTasksWithDeleted.value.map(applyChanges);
+        // persistState only saves today's list: write other tasks (e.g. project-tasks) directly
+        if (!inToday) {
+            const updated = this.allTasksWithDeleted.value.find(matches);
+            if (updated) TimesheetDB().then(db => db.updateTask(updated))
+                .catch(e => console.error('Failed to update task:', e));
+        }
 
         if (changes.client && !this.clients.value.some(c => c.name === changes.client)) {
             this.clients.value = [...this.clients.value, { name: changes.client }];
@@ -1218,16 +1255,30 @@ customElements.define('app-context', class extends HTMLElement {
         }
     }
 
+    // Recomputes projectTags / projectTaskExids from in-memory tasks (only reassigns on change)
+    refreshProjectTags() {
+        // Today's copy of a task wins over the recent-tasks copy
+        const today = new Set(this.tasks.value.map(t => String(t?.exid)));
+        const tasks = [...this.tasks.value, ...this.allTasksWithDeleted.value.filter(t => t && !t.deleted && !today.has(String(t.exid)))];
+        const owners = projectOwners(tasks);
+        const tags = [...new Set([...tasks.flatMap(taskProjects), ...Object.keys(owners)].filter(Boolean))].sort();
+        const exids = Object.values(owners).map(t => String(t.exid)).sort();
+        if (tags.join('\n') !== this.projectTags.value.join('\n')) this.projectTags.value = tags;
+        if (exids.join('\n') !== this.projectTaskExids.value.join('\n')) this.projectTaskExids.value = exids;
+    }
+
     // Builds project summaries from every non-deleted task (incl. archived) and all-time tracked hours
     async handleLoadProjects({ offset } = {}) {
         try {
             if (Number.isInteger(offset)) this.projectsOffset.value = offset;
             const db = await TimesheetDB();
             const allTasks = await db.getAllTasks();
-            const stored = await db.getAllProjects();
-            const tags = new Set([...allTasks.flatMap(taskProjects), ...stored.map(p => p.tag)].filter(Boolean));
-            const relevant = allTasks.filter(t => taskProjects(t).length || tags.has(String(t.exid)));
-            const entries = (await db.getEntriesByTasks(relevant.map(t => t.exid).filter(Boolean)))
+            const relevant = allTasks.filter(t => taskProjects(t).length || isProjectTask(t));
+            // Today's in-memory entries win over (possibly not yet persisted) DB copies
+            const exids = new Set(relevant.map(t => String(t.exid)).filter(Boolean));
+            const today = this.entries.value.filter(e => exids.has(String(e.task)));
+            const todayIds = new Set(today.map(e => e.id));
+            const entries = [...today, ...(await db.getEntriesByTasks([...exids])).filter(e => !todayIds.has(e.id))]
                 .filter(e => e.start && e.end);
             const hoursByExid = entries.reduce((totals, e) => ({
                 ...totals,
@@ -1237,36 +1288,106 @@ customElements.define('app-context', class extends HTMLElement {
                 const end = new Date(e.end);
                 return end > (latest[e.task] || 0) ? { ...latest, [e.task]: end } : latest;
             }, {});
-            this.projects.value = buildProjects(relevant, hoursByExid, lastEntryByExid, stored);
+            this.projects.value = buildProjects(relevant, hoursByExid, lastEntryByExid);
         } catch (e) {
             console.error('Failed to load projects:', e);
         }
     }
 
-    // Stores a new project; a dedicated task (exid = tag) is only created when a description is given
-    // and no task with that exid exists already (an existing task simply becomes the project's task)
+    // Loads completed entries logged on a task (DB plus today's in-memory entries), newest first
+    // Loads completed entries logged on the project-task owning `tag`
+    async handleLoadProjectEntries({ tag } = {}) {
+        this._projectEntriesTag = tag ? String(tag) : '';
+        if (!this._projectEntriesTag) {
+            this.projectEntries.value = [];
+            return;
+        }
+        try {
+            const db = await TimesheetDB();
+            const owner = projectOwners(await db.getAllTasks())[this._projectEntriesTag];
+            if (!owner) {
+                this.projectEntries.value = [];
+                return;
+            }
+            const exid = String(owner.exid);
+            const mine = (e) => String(e.task) === exid && e.start && e.end;
+            const today = this.entries.value.filter(mine);
+            const todayIds = new Set(today.map(e => e.id));
+            const stored = (await db.getEntriesByTasks([exid])).filter(e => mine(e) && !todayIds.has(e.id));
+            this.projectEntries.value = [...today, ...stored].sort((a, b) => new Date(b.start) - new Date(a.start));
+        } catch (e) {
+            console.error('Failed to load project entries:', e);
+        }
+    }
+
+    // Moves a whole entry to another task (e.g. uncategorized project time to a member task)
+    async handleReassignEntry({ id, task } = {}) {
+        const target = String(task ?? '').trim();
+        if (!id || !target) return;
+        try {
+            const inToday = this.entries.value.find(e => e.id === id);
+            let from;
+            if (inToday) {
+                from = inToday.task;
+                this.entries.value = this.entries.value.map(e => e.id === id ? { ...e, task: target, lastModified: new Date() } : e);
+                await this.ensureTask(target);
+                this.recalculateTaskTotals();
+                this.recalculateTotals();
+                await this.persistState();
+            } else {
+                const db = await TimesheetDB();
+                const entry = this.projectEntries.value.find(e => e.id === id)
+                    || (await db.getAllEntries()).find(e => e.id === id);
+                if (!entry) return;
+                from = entry.task;
+                await db.updateEntry({ ...entry, task: target });
+                this.scheduleFileSync();
+            }
+            await this.refreshTaskPastTotals([from, target]);
+            await this.handleLoadProjects();
+            if (this._projectEntriesTag) await this.handleLoadProjectEntries({ tag: this._projectEntriesTag });
+        } catch (e) {
+            console.error('Failed to reassign entry:', e);
+        }
+    }
+
+    // Creates a project as its project-task (marked `project:<tag>`). The task already owning the tag, else a
+    // task whose exid is the tag, becomes/stays the project-task; otherwise a new task (exid = tag) is added.
+    // Given due/parent/description fill in or replace its values.
     async handleAddProject({ name, due, parent, description, estimate } = {}) {
         const clean = (value) => String(value ?? '').trim().replace(/^\+/, '').replace(/\s+/g, '_');
         const tag = clean(name);
         if (!tag) return;
         const parentTag = clean(parent);
         const dueDate = String(due ?? '').trim();
+        const text = String(description ?? '').trim();
+        const toProjectTask = (task) => markProjectTask({
+            ...task,
+            ...(parentTag && parentTag !== tag ? { projects: [parentTag] } : {}),
+            ...(dueDate ? { due: dueDate } : {}),
+            ...(text ? { description: text } : {}),
+            lastModified: new Date()
+        }, tag);
         try {
             const db = await TimesheetDB();
-            await db.putProject({ tag, due: dueDate, parent: parentTag === tag ? '' : parentTag, created: new Date() });
-            const text = String(description ?? '').trim();
-            const exists = (await db.getAllTasks()).some(t => String(t.exid) === tag)
-                || this.tasks.value.some(t => String(t.exid) === tag);
-            if (text && !exists) {
-                await this.handleAddTask({ raw: text, exid: tag, estimate: String(estimate ?? '').trim() });
-                const applyChanges = t => String(t.exid) === tag
-                    ? { ...t, projects: parentTag && parentTag !== tag ? [parentTag] : [], due: dueDate, lastModified: new Date() }
-                    : t;
+            const stored = await db.getAllTasks();
+            const today = new Set(this.tasks.value.map(t => String(t.exid)));
+            const all = [...this.tasks.value, ...stored.filter(t => !today.has(String(t.exid)))];
+            const target = projectOwners(all)[tag] || all.find(t => String(t.exid) === tag);
+            const exid = String(target?.exid ?? tag);
+            const applyChanges = (t) => String(t.exid) === exid ? toProjectTask(t) : t;
+            if (target && !today.has(exid)) {
+                // Not on today's list: update in place so it stays off it
+                await db.updateTask(toProjectTask(target));
+            } else {
+                if (!target) {
+                    await this.handleAddTask({ raw: text || projectName(tag), exid, estimate: String(estimate ?? '').trim() });
+                }
                 this.tasks.value = this.tasks.value.map(applyChanges);
                 this.todaysTasks.value = this.todaysTasks.value.map(applyChanges);
-                this.allTasksWithDeleted.value = this.allTasksWithDeleted.value.map(applyChanges);
-                await this.persistState();
             }
+            this.allTasksWithDeleted.value = this.allTasksWithDeleted.value.map(applyChanges);
+            await this.persistState();
             await this.handleLoadProjects();
         } catch (e) {
             console.error('Failed to add project:', e);

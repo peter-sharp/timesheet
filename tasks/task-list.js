@@ -20,7 +20,7 @@ import { playTripleBeep } from "../media.js";
 import formatPrice from "../utils/formatPrice.js";
 import getNetIncome from "../utils/getNetIncome.js";
 import round1dp from "../utils/round1dp.js";
-import { taskProjects } from "../utils/projects.js";
+import { taskProjects, projectName, parseProjectInput, projectOwners } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
 
 const template = document.createElement("template");
@@ -55,6 +55,11 @@ taskForm.innerHTML = /*html*/ `
         <div class="input-group">
             <label for="newTaskExid">ID</label>
             <input id="newTaskExid" type="text" name="exid">
+        </div>
+        <div class="input-group">
+            <label for="newTaskProject">project</label>
+            <input id="newTaskProject" type="text" name="project" list="newTaskProjects" autocomplete="off">
+            <datalist id="newTaskProjects"></datalist>
         </div>
         <div class="input-group">
             <label for="newTaskClient">client</label>
@@ -129,6 +134,9 @@ class TaskList extends HTMLElement {
   #filterQuery;
   #archivedSearchResults;
   #taskPastTotals;
+  #projectTags;
+  #projectTaskExids;
+  #allTasks;
   #searchResultsEl;
   #unsubscribe = {};
   constructor() {
@@ -140,6 +148,7 @@ class TaskList extends HTMLElement {
       this.appendChild(newtemplateItem(taskForm));
     }
     this.appendChild(newtemplateItem(template));
+    this.newTaskForm = this.querySelector("[data-new-task]");
     this.elTotals = this.querySelector("[data-task-totals]");
     this.#searchResultsEl = this.querySelector("[data-search-results]");
     this.historicalContainer = this.querySelector("[data-historical-tasks]");
@@ -170,6 +179,9 @@ class TaskList extends HTMLElement {
           this.#filterQuery = state.filterQuery;
           this.#archivedSearchResults = state.archivedSearchResults;
           this.#taskPastTotals = state.taskPastTotals;
+          this.#projectTags = state.projectTags;
+          this.#projectTaskExids = state.projectTaskExids;
+          this.#allTasks = state.allTasksWithDeleted;
 
           this.#unsubscribe.signals = effect(
             this.update.bind(this),
@@ -179,8 +191,18 @@ class TaskList extends HTMLElement {
             this.#currentTask,
             this.#newEntry,
             this.#durationTotal,
-            this.#taskPastTotals
+            this.#taskPastTotals,
+            this.#projectTags,
+            this.#projectTaskExids
           );
+
+          if (this.newTaskForm) {
+            this.#unsubscribe.projectOptions = effect(
+              this.renderProjectOptions.bind(this),
+              this.#projectTags,
+              this.#projectTaskExids
+            );
+          }
 
           this.#unsubscribe.tasksIndex = effect(
             this.indexTasks.bind(this),
@@ -201,7 +223,8 @@ class TaskList extends HTMLElement {
               this.renderFilterResults.bind(this),
               this.#filterQuery,
               this.#archivedSearchResults,
-              this.#tasks
+              this.#tasks,
+              this.#projectTags
             );
           }
 
@@ -256,7 +279,6 @@ class TaskList extends HTMLElement {
     });
     // FIXME add form should be a separate web component
     if (this.getAttribute("features")?.includes("add")) {
-      this.newTaskForm = this.querySelector("[data-new-task]");
       const primaryInput = this.newTaskForm.querySelector('input[name="taskRaw"]');
       const clearBtn = this.newTaskForm.querySelector('.task-input-clear');
       const inputGroup = primaryInput.closest('.input-group');
@@ -365,6 +387,7 @@ class TaskList extends HTMLElement {
         const elExid = ev.target.elements.exid;
         const elClient = ev.target.elements.client;
         const elEstimate = ev.target.elements.estimate;
+        const elProject = ev.target.elements.project;
         const container = inputGroup.querySelector('.batch-input-container');
         const extraInputs = container
           ? Array.from(container.querySelectorAll('input[name="taskRawExtra"]'))
@@ -391,6 +414,7 @@ class TaskList extends HTMLElement {
             exid: elExid.value,
             client: elClient.value,
             estimate: elEstimate.value,
+            project: elProject.value,
           });
           primaryInput.value = "";
           clearBtn.hidden = true;
@@ -399,6 +423,7 @@ class TaskList extends HTMLElement {
         elExid.value = "";
         elClient.value = "";
         elEstimate.value = "";
+        elProject.value = "";
 
         // Close the details element
         const detailsElement = ev.target.querySelector('details');
@@ -454,6 +479,7 @@ class TaskList extends HTMLElement {
     this.#unsubscribe.tasksIndex?.();
     this.#unsubscribe.historical?.();
     this.#unsubscribe.filter?.();
+    this.#unsubscribe.projectOptions?.();
     if (this._handleHashChange) {
       window.removeEventListener('hashchange', this._handleHashChange);
     }
@@ -467,6 +493,42 @@ class TaskList extends HTMLElement {
       pastTotals: this.#taskPastTotals.value,
     });
 
+  }
+
+  // A task owning a project tag (`project:<tag>`; duplicate claims stay plain tasks)
+  isProjectTask(task) {
+    return (this.#projectTaskExids?.value || []).includes(String(task?.exid ?? ''));
+  }
+
+  renderProjectOptions() {
+    const datalist = this.newTaskForm?.querySelector("datalist");
+    if (!datalist) return;
+    datalist.replaceChildren(...(this.#projectTags?.value || []).map((tag) => {
+      const option = document.createElement("option");
+      option.value = tag;
+      return option;
+    }));
+  }
+
+  // Fills the add form's Project field (choosing a project never adds or times its project-task)
+  useProject(tag) {
+    if (!this.newTaskForm) return;
+    const field = this.newTaskForm.elements.project;
+    const tags = parseProjectInput(field.value);
+    const next = tags.includes(tag) ? tags : [...tags, tag];
+    field.value = next.length > 1 ? next.map((t) => `+${t}`).join(" ") : next[0];
+    const details = this.newTaskForm.querySelector("details");
+    if (details) details.open = true;
+  }
+
+  // One link per +tag, each to its project page
+  renderProjectLinks(container, tags = []) {
+    container.replaceChildren(...tags.flatMap((tag, i) => {
+      const link = document.createElement("a");
+      link.href = `#project/${encodeURIComponent(tag)}`;
+      link.textContent = `+${tag.replace(/_/g, ' ')}`;
+      return i ? [" ", link] : [link];
+    }));
   }
 
   highlightMatch(value, query) {
@@ -511,9 +573,18 @@ class TaskList extends HTMLElement {
       return;
     }
 
-    // Filter today's tasks
+    // Projects matching by tag, name or their project-task's description
+    const owners = projectOwners([...tasks, ...(this.#allTasks?.value || [])]);
+    const projectMatches = (this.#projectTags?.value || []).filter(tag => {
+      const task = owners[tag];
+      return tag.toLowerCase().includes(q) ||
+        projectName(tag).toLowerCase().includes(q) ||
+        task?.description?.toLowerCase().includes(q);
+    });
+
+    // Filter today's tasks (project-tasks are listed under Projects instead)
     const todayMatches = tasks.filter(t => {
-      if (!t || !t.exid) return false;
+      if (!t || !t.exid || this.isProjectTask(t)) return false;
       return t.description?.toLowerCase().includes(q) ||
         String(t.exid)?.toLowerCase().includes(q) ||
         taskProjects(t).some(p => p.toLowerCase().includes(q)) ||
@@ -522,6 +593,33 @@ class TaskList extends HTMLElement {
     });
 
     searchEl.innerHTML = '';
+
+    // PROJECTS section
+    if (projectMatches.length > 0) {
+      const label = document.createElement('p');
+      label.className = 'search-section-label';
+      label.textContent = 'Projects';
+      searchEl.append(label);
+      const ul = document.createElement('ul');
+      ul.className = 'tasks unstyled-list stack';
+      for (const tag of projectMatches) {
+        const li = document.createElement('li');
+        li.className = 'task-item task-item--project-result';
+        li.dataset.projectResult = tag;
+        const link = document.createElement('a');
+        link.className = 'task-item__content';
+        link.href = `#project/${encodeURIComponent(tag)}`;
+        link.append(this.highlightMatch(`+${projectName(tag)}`, query));
+        const useBtn = document.createElement('button');
+        useBtn.type = 'button';
+        useBtn.dataset.style = 'subtle';
+        useBtn.textContent = 'Use project';
+        useBtn.addEventListener('click', () => this.useProject(tag));
+        li.append(link, useBtn);
+        ul.append(li);
+      }
+      searchEl.append(ul);
+    }
 
     // TODAY section
     if (todayMatches.length > 0) {
@@ -533,7 +631,7 @@ class TaskList extends HTMLElement {
       ul.className = 'tasks unstyled-list stack';
       ul.style.setProperty('--gap', '1.6em');
       for (const task of [...todayMatches].sort(sortByTodoTxt)) {
-        const existingEl = this.elTotals.querySelector(`[data-exid="${CSS.escape(task.exid)}"]`);
+        const existingEl = [...this.elTotals.children].find((el) => el.dataset.exid === String(task.exid));
         if (existingEl) {
           ul.append(existingEl.cloneNode(true));
         } else {
@@ -554,7 +652,7 @@ class TaskList extends HTMLElement {
       const ul = document.createElement('ul');
       ul.className = 'tasks unstyled-list stack';
       ul.style.setProperty('--gap', '1.6em');
-      for (const task of archived) {
+      for (const task of archived.filter(t => !this.isProjectTask(t))) {
         const li = document.createElement('li');
         li.className = 'task-item task-item--archived-result';
         li.dataset.exid = task.exid;
@@ -625,7 +723,8 @@ class TaskList extends HTMLElement {
   renderTasks({ tasks = [], settings = {}, durationTotal = 0, pastTotals = {} }) {
     const elTotals = this.elTotals;
 
-    let toRender = tasks.filter((x) => x && x.exid);
+    // Project-tasks are reached via their project page; a running one stays visible
+    let toRender = tasks.filter((x) => x && x.exid && (!this.isProjectTask(x) || x.timingState === "start"));
     toRender = toRender.sort(sortByTodoTxt);
 
     // Build map of existing elements by exid so we can reuse them
@@ -674,7 +773,7 @@ class TaskList extends HTMLElement {
     const taskStatusEl = item.querySelector("task-status");
     taskStatusEl.setAttribute("status", status || (complete ? "complete" : "not-started"));
     item.querySelector("[data-task]").innerText = exid;
-    item.querySelector("[data-project]").innerText = taskProjects(task).map(p => `+${p.replace(/_/g, ' ')}`).join(' ');
+    this.renderProjectLinks(item.querySelector("[data-project]"), taskProjects(task));
     item.querySelector("[data-context]").innerText = context ? `@${context}` : '';
     item.querySelector("[data-client]").innerText = client ? `client:${client}` : '';
     item.querySelector("[data-due]").innerText = due ? `due:${due}` : '';
@@ -778,7 +877,7 @@ class TaskList extends HTMLElement {
       }
 
       item.querySelector("[data-task]").textContent = task.exid || "";
-      item.querySelector("[data-project]").textContent = taskProjects(task).map(p => `+${p.replace(/_/g, ' ')}`).join(' ');
+      this.renderProjectLinks(item.querySelector("[data-project]"), taskProjects(task));
       item.querySelector("[data-client]").textContent = task.client
         ? `client:${task.client}`
         : "";

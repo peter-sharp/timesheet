@@ -1,8 +1,7 @@
 // Derives project summaries from todo.txt-style tasks.
-// A project is any `+tag`. A task whose exid equals the tag is the project's
-// dedicated task (optional); its own `+parent` tag nests the project under that parent.
-// Stored projects (created from the projects page) add tags with no tasks yet and
-// supply fallback `due`/`parent` when there's no dedicated task.
+// A project is any `+tag`, or a project-task: a task carrying `project:<tag>` in todo.txt
+// (`metadata.project`), which owns that tag (its exid can be anything). A project-task holds the
+// project's description and `due:`; its first other `+tag` nests the project under that parent.
 import { taskEstimate } from './estimate.js';
 
 export const projectName = (tag = '') => tag.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -45,6 +44,30 @@ export function defaultProjectDue(entered) {
     return isoDay(date);
 }
 
+// Tag a project-task owns (`project:<tag>`), '' for other tasks
+export const projectTaskTag = (task) => String(task?.metadata?.project ?? '').trim();
+export const isProjectTask = (task) => !!projectTaskTag(task);
+export const markProjectTask = (task, tag) => ({ ...task, metadata: { ...task?.metadata, project: tag } });
+
+const createdTime = (task) => {
+    const time = new Date(task?.creationDate || task?.lastModified || 0).getTime();
+    return isNaN(time) ? 0 : time;
+};
+
+/**
+ * The project-task owning each tag. When several tasks claim one tag, the first wins:
+ * the one whose exid equals the tag, else the oldest (then lowest exid); the rest stay plain tasks.
+ * @returns {Object<string, Object>} tag → project-task
+ */
+export function projectOwners(tasks = []) {
+    const rank = (tag) => (a, b) => (String(b.exid) === tag) - (String(a.exid) === tag)
+        || createdTime(a) - createdTime(b)
+        || String(a.exid).localeCompare(String(b.exid));
+    const claims = tasks.filter(t => t && !t.deleted && t.exid != null && isProjectTask(t))
+        .reduce((byTag, t) => ({ ...byTag, [projectTaskTag(t)]: [...(byTag[projectTaskTag(t)] || []), t] }), {});
+    return Object.fromEntries(Object.entries(claims).map(([tag, owners]) => [tag, [...owners].sort(rank(tag))[0]]));
+}
+
 const isComplete = (task) => !!task.complete || task.status === 'complete';
 const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
 
@@ -52,24 +75,18 @@ const latest = (dates) => dates.filter(Boolean).sort().at(-1) || '';
  * @param {Array} tasks all (non-deleted) tasks
  * @param {Object} hoursByExid all-time tracked hours keyed by task exid
  * @param {Object} lastEntryByExid most recent time entry (Date) keyed by task exid
- * @param {Array} stored projects from the projects store: { tag, due, parent, created }
  * @returns {Array} top-level projects; nested projects live in `children`
  */
-export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}, stored = []) {
-    const storedByTag = Object.fromEntries(stored.filter(p => p?.tag).map(p => [p.tag, p]));
-    const tags = [...new Set([...tasks.flatMap(taskProjects), ...Object.keys(storedByTag)].filter(Boolean))];
+export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}) {
+    const dedicated = projectOwners(tasks);
+    const dedicatedTasks = new Set(Object.values(dedicated));
+    const tags = [...new Set([...tasks.flatMap(taskProjects), ...Object.keys(dedicated)].filter(Boolean))];
     const tagSet = new Set(tags);
-    const dedicated = Object.fromEntries(
-        tasks.filter(t => t.exid && tagSet.has(String(t.exid))).map(t => [String(t.exid), t])
-    );
-    const parentOf = (tag) => {
-        const parent = taskProjects(dedicated[tag]).find(p => p !== tag) || storedByTag[tag]?.parent;
-        return parent && parent !== tag ? parent : '';
-    };
+    const parentOf = (tag) => taskProjects(dedicated[tag]).find(p => p !== tag) || '';
 
-    // When a project was first entered: when it was stored, else its earliest task creation
+    // When a project was first entered: its project-task's or earliest member's creation
     const enteredAt = (tag, task, members) => {
-        const dates = [storedByTag[tag]?.created, task?.creationDate, ...members.map(t => t.creationDate)]
+        const dates = [task?.creationDate, ...members.map(t => t.creationDate)]
             .filter(Boolean).map(d => new Date(d)).filter(d => !isNaN(d));
         return dates.length ? new Date(Math.min(...dates)) : null;
     };
@@ -79,18 +96,21 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
         const childTags = tags.filter(t => parentOf(t) === tag && !seen.has(t));
         const nextSeen = new Set([...seen, tag, ...childTags]);
         const children = childTags.map(t => build(t, nextSeen));
-        // Dedicated tasks of child projects are counted through the child
-        const members = tasks.filter(t => hasProject(t, tag) && !childTags.includes(String(t.exid)));
+        // A project's own task isn't its member; child project-tasks are counted through the child
+        const members = tasks.filter(t => hasProject(t, tag) && t !== task
+            && !(dedicatedTasks.has(t) && childTags.includes(projectTaskTag(t))));
         const own = {
             count: members.length,
             done: members.filter(isComplete).length,
             estimate: members.reduce((sum, t) => sum + taskEstimate(t), 0),
             hours: members.reduce((sum, t) => sum + (hoursByExid[t.exid] || 0), 0)
-                + (task ? hoursByExid[task.exid] || 0 : 0)
+                + (task ? hoursByExid[task.exid] || 0 : 0),
+            // Time logged on the project-task itself, not yet moved to a member task
+            uncategorized: task ? hoursByExid[task.exid] || 0 : 0
         };
         const sum = (key) => children.reduce((total, c) => total + c[key], own[key]);
         const entryDates = [...members, ...(task ? [task] : [])].map(t => lastEntryByExid[t.exid])
-            .concat(children.map(c => c.lastEntry), storedByTag[tag]?.created)
+            .concat(children.map(c => c.lastEntry))
             .filter(Boolean)
             .map(d => new Date(d));
         const count = sum('count');
@@ -107,8 +127,9 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
             progress: count ? done / count : 0,
             estimate: sum('estimate'),
             hours: sum('hours'),
+            uncategorized: sum('uncategorized'),
             lastEntry: entryDates.length ? new Date(Math.max(...entryDates)) : null,
-            due: task?.due || storedByTag[tag]?.due
+            due: task?.due
                 || latest([...members.map(t => t.due), ...children.map(c => c.due)])
                 || defaultProjectDue(enteredAt(tag, task, members))
         };
@@ -135,14 +156,8 @@ export function buildProjects(tasks = [], hoursByExid = {}, lastEntryByExid = {}
 export const flattenProjects = (projects = []) =>
     projects.flatMap(project => [project, ...flattenProjects(project.children)]);
 
-// Datalist options for a project field: known project tags first, then task exids
-// (tagging a task's exid as a project turns that task into the project's dedicated task)
-export const projectOptions = (projects = [], tasks = []) => {
-    const tags = flattenProjects(projects).map(p => p.tag);
-    const known = new Set(tags);
-    const exids = tasks.map(t => String(t.exid || '')).filter(exid => exid && !known.has(exid));
-    return [...new Set([...tags, ...exids])];
-};
+// Datalist options for a project field: known project tags, depth first
+export const projectOptions = (projects = []) => [...new Set(flattenProjects(projects).map(p => p.tag))];
 
 export function findProject(projects = [], tag) {
     for (const project of projects) {

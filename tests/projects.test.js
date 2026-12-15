@@ -1,6 +1,6 @@
 // Projects view: derivation rules (utils/projects.js) and the projects timeline / detail pages
 import TimesheetDB from '../timesheetDb.js';
-import { buildProjects, groupProjectsByMonth, findProject, projectName, projectOptions, parseProjectInput, projectInputValue } from '../utils/projects.js';
+import { buildProjects, groupProjectsByMonth, findProject, projectName, projectOptions, parseProjectInput, projectInputValue, projectOwners } from '../utils/projects.js';
 import { lineToTask, taskToLine } from '../todoTxtFormat.js';
 import '../projects/projects-page.js';
 import '../projects/project-detail.js';
@@ -16,10 +16,8 @@ function dueIn(months) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-15`;
 }
 
-async function seed({ tasks = [], entries = [], projects = [] }) {
+async function seed({ tasks = [], entries = [] }) {
     const db = await TimesheetDB();
-    for (const project of await db.getAllProjects()) await db.deleteProject(project.tag);
-    for (const project of projects) await db.putProject(project);
     for (const task of await db.getAllTasks()) await db.permanentlyDeleteTask(task.exid);
     for await (const task of db.getDeletedTasks()) await db.permanentlyDeleteTask(task.exid);
     for (const entry of await db.getAllEntries()) await db.permanentlyDeleteEntry(entry.id);
@@ -65,10 +63,11 @@ TestRunner.test('projects: due defaults to the day after the project was entered
     const projects = buildProjects([
         { exid: 'a', projects: ['late'], creationDate: new Date(2026, 4, 10, 15) },
         { exid: 'b', projects: ['late'], creationDate: new Date(2026, 4, 12) },
-        { exid: 'c', projects: ['dated'], creationDate: new Date(2026, 4, 10), due: '2026-09-01' }
-    ], {}, {}, [{ tag: 'stored', created: new Date(2026, 11, 31, 9) }]);
+        { exid: 'c', projects: ['dated'], creationDate: new Date(2026, 4, 10), due: '2026-09-01' },
+        { exid: 'empty', creationDate: new Date(2026, 11, 31, 9), metadata: { project: 'empty' } }
+    ]);
     TestRunner.assertEquals(findProject(projects, 'late').due, '2026-05-11', 'earliest task creation + 1 day');
-    TestRunner.assertEquals(findProject(projects, 'stored').due, '2027-01-01', 'stored project created + 1 day');
+    TestRunner.assertEquals(findProject(projects, 'empty').due, '2027-01-01', 'project-task created + 1 day');
     TestRunner.assertEquals(findProject(projects, 'dated').due, '2026-09-01', 'explicit due wins');
 });
 
@@ -99,7 +98,7 @@ TestRunner.test('projects: progress, estimate, hours and due derive from tasks',
 
 TestRunner.test('projects: dedicated task overrides due and nests under its parent', async () => {
     const projects = buildProjects([
-        { exid: 'app', project: 'client', due: '2026-12-31' },
+        { exid: 'app', project: 'client', due: '2026-12-31', metadata: { project: 'app' } },
         { exid: 'x', project: 'app', due: '2026-02-01', complete: true },
         { exid: 'y', project: 'app' },
         { exid: 'z', project: 'client', due: '2026-05-01' }
@@ -127,8 +126,8 @@ TestRunner.test('projects: dedicated task overrides due and nests under its pare
 
 TestRunner.test('projects: parent cycles do not loop or drop projects', async () => {
     const projects = buildProjects([
-        { exid: 'p1', project: 'p2' },
-        { exid: 'p2', project: 'p1' },
+        { exid: 'p1', project: 'p2', metadata: { project: 'p1' } },
+        { exid: 'p2', project: 'p1', metadata: { project: 'p2' } },
         { exid: 't', project: 'p1' }
     ]);
     TestRunner.assertEquals(projects.length, 1);
@@ -167,7 +166,7 @@ TestRunner.test('projects page: shows timeline, undated group, paging and detail
         tasks: [
             { exid: 'pv1', description: 'Design', project: 'pv_site', due: dueIn(1), complete: true, estimate: '2' },
             { exid: 'pv2', description: 'Build', project: 'pv_site', estimate: '3' },
-            { exid: 'pv_sub', description: 'Sub project task', project: 'pv_site', due: dueIn(2) },
+            { exid: 'pv_sub', description: 'Sub project task', project: 'pv_site', due: dueIn(2), metadata: { project: 'pv_sub' } },
             { exid: 'pv3', description: 'Sub work', project: 'pv_sub' },
             { exid: 'pv4', description: 'Loose', project: 'pv-misc' },
             { exid: 'pv6', description: 'Abandoned', project: 'pv_stale' },
@@ -239,32 +238,28 @@ TestRunner.test('projects page: shows timeline, undated group, paging and detail
     window.location.hash = '';
 });
 
-// ── Stored projects ──────────────────────────────────────────────────────────
+// ── Project-tasks & new project form ────────────────────────────────────────
 
-TestRunner.test('projects: stored projects add empty projects and fallback due/parent', async () => {
-    const created = new Date();
-    const projects = buildProjects(
-        [{ exid: 't1', project: 'sp_parent' }],
-        {}, {},
-        [{ tag: 'sp_empty', due: '', parent: '', created }, { tag: 'sp_child', due: '2026-03-01', parent: 'sp_parent', created }]
-    );
+TestRunner.test('projects: project-task (project:<tag>) defines an empty project', async () => {
+    const projects = buildProjects([
+        { exid: 't1', project: 'sp_parent' },
+        { exid: 'sp_empty', description: 'Empty', metadata: { project: 'sp_empty' } },
+        { exid: 'sp_child', description: 'Child', projects: ['sp_parent', 'sp_child'], due: '2026-03-01', metadata: { project: 'sp_child' } },
+        { exid: 'sp_parent_lookalike' }
+    ]);
     const empty = findProject(projects, 'sp_empty');
-    TestRunner.assert(empty, 'stored-only project exists');
+    TestRunner.assert(empty, 'project-task with no members is a project');
     TestRunner.assertEquals(empty.count, 0);
-    TestRunner.assertEquals(String(empty.lastEntry), String(created), 'created date counts as activity');
     const child = findProject(projects, 'sp_child');
-    TestRunner.assertEquals(child.parent, 'sp_parent', 'stored parent nests project');
-    TestRunner.assertEquals(child.due, '2026-03-01', 'stored due used');
+    TestRunner.assertEquals(child.parent, 'sp_parent', 'first other tag nests project');
+    TestRunner.assertEquals(child.count, 0, 'self-tagged project-task is not its own member');
+    TestRunner.assertEquals(child.due, '2026-03-01');
     TestRunner.assert(!projects.some(p => p.tag === 'sp_child'), 'child not top-level');
-    TestRunner.assertEquals(
-        projectOptions(projects, [{ exid: 't1' }, { exid: 'sp_empty' }]).join(','),
-        'sp_parent,sp_child,sp_empty,t1',
-        'project tags first, then other task exids'
-    );
+    TestRunner.assertEquals(projectOptions(projects).join(','), 'sp_parent,sp_child,sp_empty', 'only project tags suggested');
 });
 
-TestRunner.test('projects page: new project form creates projects (task only with description)', async () => {
-    await seed({ tasks: [{ exid: 'np_existing', description: 'Already here', project: '' }] });
+TestRunner.test('projects page: new project form always creates/marks the project-task', async () => {
+    await seed({ tasks: [{ exid: 'np_existing', description: 'Already here', projects: [], lastModified: new Date(2020, 0, 1) }] });
     appContext.tasks.value = [];
     const page = document.createElement('projects-page');
     appContext.append(page);
@@ -281,43 +276,125 @@ TestRunner.test('projects page: new project form creates projects (task only wit
     submit({ name: 'np alpha' });
     await wait(300);
     const db = await TimesheetDB();
-    TestRunner.assert((await db.getAllProjects()).some(p => p.tag === 'np_alpha'), 'project stored');
-    TestRunner.assert(!(await db.getAllTasks()).some(t => t.exid === 'np_alpha'), 'no task without description');
+    const alpha = (await db.getAllTasks()).find(t => t.exid === 'np_alpha');
+    TestRunner.assert(alpha, 'project-task created without description');
+    TestRunner.assertEquals(alpha.description, 'np alpha', 'description defaults to the name');
+    TestRunner.assertEquals(alpha.metadata?.project, 'np_alpha', 'marked project:np_alpha');
     TestRunner.assert(page.textContent.includes('np alpha'), 'empty project shown on page');
     TestRunner.assertEquals(form.elements.name.value, '', 'form reset');
     TestRunner.assert([...page.querySelectorAll('[data-new-project] datalist option')].some(o => o.value === 'np_alpha'), 'parent datalist lists project');
+    TestRunner.assert(appContext.projectTags.value.includes('np_alpha'), 'projectTags includes new project');
 
     submit({ name: 'np beta', due: dueIn(1), parent: 'np_alpha', description: 'Beta work', estimate: '3h' });
     await wait(400);
     const beta = (await db.getAllTasks()).find(t => t.exid === 'np_beta');
-    TestRunner.assert(beta, 'dedicated task created when description given');
     TestRunner.assertEquals(beta.description, 'Beta work');
     TestRunner.assertEquals(beta.projects.join(' '), 'np_alpha', 'task tagged with parent');
     TestRunner.assertEquals(beta.due, dueIn(1));
     TestRunner.assertEquals(beta.estimate, '3h');
+    TestRunner.assertEquals(beta.metadata?.project, 'np_beta');
     TestRunner.assertEquals(findProject(appContext.projects.value, 'np_beta')?.parent, 'np_alpha', 'nested under parent');
 
-    submit({ name: 'np_existing', description: 'Should not duplicate' });
+    submit({ name: 'np_existing' });
     await wait(300);
     const existing = (await db.getAllTasks()).filter(t => t.exid === 'np_existing');
     TestRunner.assertEquals(existing.length, 1, 'no duplicate task');
-    TestRunner.assertEquals(existing[0].description, 'Already here', 'existing task untouched');
-    TestRunner.assertEquals(findProject(appContext.projects.value, 'np_existing')?.task?.exid, 'np_existing', 'existing task becomes the project task');
+    TestRunner.assertEquals(existing[0].description, 'Already here', 'description kept when none given');
+    TestRunner.assertEquals(existing[0].metadata?.project, 'np_existing', 'existing task marked as project-task');
+    TestRunner.assert(!appContext.tasks.value.some(t => t.exid === 'np_existing'), 'existing task not pulled onto today');
+    TestRunner.assertEquals(findProject(appContext.projects.value, 'np_existing')?.task?.exid, 'np_existing', 'existing task is the project task');
 
     page.remove();
     appContext.tasks.value = [];
     window.location.hash = '';
 });
 
-TestRunner.test('projects: tagging a task with another task exid makes it a project', async () => {
+TestRunner.test('projects: a task whose exid matches a +tag stays a plain task unless marked', async () => {
     await seed({ tasks: [
-        { exid: 'tx_a', description: 'Task A', project: '' },
-        { exid: 'tx_b', description: 'Task B', project: 'tx_a' }
+        { exid: 'tx_a', description: 'Task A', projects: [] },
+        { exid: 'tx_b', description: 'Task B', projects: ['tx_a'] }
     ] });
     appContext.dispatchEvent(new CustomEvent('updateState', { detail: { type: 'loadProjects' } }));
     await wait(300);
     const project = findProject(appContext.projects.value, 'tx_a');
-    TestRunner.assert(project, 'tx_a is a project');
-    TestRunner.assertEquals(project.task?.description, 'Task A', 'task A is the dedicated task');
+    TestRunner.assert(project, 'tx_a tag is a project');
+    TestRunner.assertEquals(project.task, null, 'unmarked task A is not its project-task');
     TestRunner.assertEquals(project.tasks.map(t => t.exid).join(','), 'tx_b', 'task B is a member');
+});
+
+TestRunner.test('projects: project:<tag> round-trips through todo.txt', async () => {
+    const task = lineToTask('#T42 Website +client due:2027-01-01 project:webapp-2026');
+    TestRunner.assertEquals(task.metadata?.project, 'webapp-2026', 'owned tag parsed into metadata');
+    TestRunner.assertEquals(task.description, 'Website');
+    TestRunner.assert(taskToLine(task).includes('project:webapp-2026'), 'owned tag written back');
+});
+
+TestRunner.test('projects: project-task off today can be edited from its project page', async () => {
+    await import('../tasks/task-detail.js');
+    await seed({ tasks: [
+        { exid: 'ed_proj', description: 'Old name', projects: [], lastModified: new Date(2020, 0, 1), metadata: { project: 'ed_proj' } },
+        { exid: 'ed_t1', description: 'Member', projects: ['ed_proj'], lastModified: new Date(2020, 0, 1) }
+    ] });
+    appContext.tasks.value = [];
+    await appContext.refreshTaskLists();
+    const detail = document.createElement('project-detail');
+    appContext.append(detail);
+    window.location.hash = '#project/ed_proj';
+    window.dispatchEvent(new Event('hashchange'));
+    await wait(300);
+    const link = detail.querySelector('[data-dedicated] a');
+    TestRunner.assert(!detail.querySelector('[data-dedicated]').hidden, 'edit project task link shown');
+    TestRunner.assertEquals(link.getAttribute('href'), '#task/ed_proj');
+    detail.remove();
+
+    const taskDetail = document.createElement('task-detail');
+    appContext.append(taskDetail);
+    window.location.hash = '#task/ed_proj';
+    window.dispatchEvent(new Event('hashchange'));
+    await wait();
+    const form = taskDetail.querySelector('form');
+    TestRunner.assert(!form.hidden, 'off-today project-task found');
+    form.elements.description.value = 'New name';
+    form.elements.due.value = '2027-05-01';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await wait(300);
+    const saved = (await (await TimesheetDB()).getAllTasks()).find(t => t.exid === 'ed_proj');
+    TestRunner.assertEquals(saved.description, 'New name', 'saved to DB');
+    TestRunner.assertEquals(saved.due, '2027-05-01');
+    TestRunner.assertEquals(saved.metadata?.project, 'ed_proj', 'owned tag kept');
+    TestRunner.assert(!appContext.tasks.value.some(t => t.exid === 'ed_proj'), 'not pulled onto today');
+    taskDetail.remove();
+    window.location.hash = '';
+});
+
+TestRunner.test('projects: project-task exid can differ from the tag it owns', async () => {
+    const projects = buildProjects([
+        { exid: 'T42', description: 'some webapp project', projects: ['client'], due: '2027-02-01', metadata: { project: 'webapp-2026' } },
+        { exid: 'T43', description: 'some task', projects: ['webapp-2026'] },
+        { exid: 'webapp-2026', description: 'Plain task named like the tag', projects: [] }
+    ], { T42: 1, T43: 2 });
+    const project = findProject(projects, 'webapp-2026');
+    TestRunner.assertEquals(project.task?.exid, 'T42', 'owner found by project: key');
+    TestRunner.assertEquals(project.due, '2027-02-01');
+    TestRunner.assertEquals(project.parent, 'client');
+    TestRunner.assertEquals(project.tasks.map(t => t.exid).join(), 'T43', 'members via +tag');
+    TestRunner.assertEquals(project.uncategorized, 1, 'owner time is uncategorized');
+    TestRunner.assertEquals(project.hours, 3);
+});
+
+TestRunner.test('projects: duplicate project: claims — first wins, others stay plain', async () => {
+    const owners = projectOwners([
+        { exid: 'later', creationDate: new Date(2026, 5, 2), metadata: { project: 'dup' } },
+        { exid: 'early', creationDate: new Date(2026, 5, 1), metadata: { project: 'dup' } },
+        { exid: 'x', creationDate: new Date(2026, 1, 1), metadata: { project: 'own' } },
+        { exid: 'own', creationDate: new Date(2026, 5, 1), metadata: { project: 'own' } }
+    ]);
+    TestRunner.assertEquals(owners.dup.exid, 'early', 'oldest claim wins');
+    TestRunner.assertEquals(owners.own.exid, 'own', 'exid equal to the tag wins');
+    const [project] = buildProjects([
+        { exid: 'early', creationDate: new Date(2026, 5, 1), metadata: { project: 'dup' } },
+        { exid: 'later', creationDate: new Date(2026, 5, 2), projects: ['dup'], metadata: { project: 'dup' } }
+    ]);
+    TestRunner.assertEquals(project.task.exid, 'early');
+    TestRunner.assertEquals(project.tasks.map(t => t.exid).join(), 'later', 'losing claimant is an ordinary member');
 });

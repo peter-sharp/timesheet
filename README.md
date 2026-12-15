@@ -8,9 +8,9 @@ For detailed requirements and implementation tasks, see [REQUIREMENTS.md](./REQU
 ## Features
 
 - **Tasks** — Track tasks with priorities, statuses, and time entries. Unfinished tasks carry over to today's list automatically while they have time logged in the last 3 days you worked (days with no entries don't count). Open tasks in a linked todo.txt always show on today's list
-- **Timeline** — Compact one-line entries (`start–end duration exid description`) that expand to edit; a sticky day ribbon shows how the day was spent, coloured per task — tap a segment to open its entry; tap a gap (in the ribbon or the "45m gap" row) to pick a task and fill it with one entry; lazy-load historical days (each with its own ribbon)
+- **Timeline** — Entry task fields suggest today's tasks, then recent ones, then project-tasks (typing another task's ID moves an entry); compact one-line entries (`start–end duration exid description`) that expand to edit; a sticky day ribbon shows how the day was spent, coloured per task — tap a segment to open its entry; tap a gap (in the ribbon or the "45m gap" row) to pick a task and fill it with one entry; lazy-load historical days (each with its own ribbon)
 - **Stats** — Weekly and monthly hours/task-completion summaries, plus running average hours per day worked (e.g. `8.5 h/day`) with goal tracking and daily trend charts (incl. % of completed tasks meeting their estimate); navigate to previous weeks/months with Prev/Next controls; a 12-month trend chart shows tasks completed per month vs goal and % of estimates met
-- **Projects** — Mobile-first timeline of `+project` tags grouped by due month, 3 months either side of today (Earlier/Later pages beyond; undated projects collapsed into an expandable "No due date (n)" summary, showing only those whose last time entry falls in the window shown). Each project shows progress (completed/total tasks), time spent vs summed estimates and its due date (latest task due date; with none, the day after the project was first entered into the app). A task can belong to several projects (`+site +mobile`) and counts towards each. A task whose `#exid` matches a project tag is that project's dedicated task: its `due:` overrides the derived due date and its own `+project` nests it under a parent project (children roll up into the parent's totals). Tap a project's chevron for its detail page (stats, sub-projects, tasks). Month sections share one continuous timeline rail. **New project** form (top of the page) stores a project in IndexedDB with optional due date and parent; a dedicated task is only created when a description is entered (an existing task whose exid matches becomes the project task instead)
+- **Projects** — Mobile-first timeline of `+project` tags grouped by due month, 3 months either side of today (Earlier/Later pages beyond; undated projects collapsed into an expandable "No due date (n)" summary, showing only those whose last time entry falls in the window shown). Each project shows progress (completed/total tasks), time spent vs summed estimates and its due date (latest task due date; with none, the day after the project was first entered into the app). A task can belong to several projects (`+site +mobile`) and counts towards each. A project's data lives in its **project-task**: a task carrying `project:<tag>`, which marks it as a project-task and names the tag it owns; its `#exid` can be anything (e.g. `#T42 some webapp project +client due:2027-01-01 project:webapp-2026`, referenced by `some task +webapp-2026`). It holds the description, its `due:` overrides the derived due date, and its first other `+tag` nests it under a parent project (children roll up into the parent's totals); a project-task with no member tasks is still a project. A task whose exid merely matches a `+tag` stays a plain task. If several tasks claim the same tag, the one whose exid equals the tag wins, else the oldest; the others are ordinary tasks. Tap a project's chevron for its detail page (stats, sub-projects, tasks, **Edit project task**). Time logged on the project-task itself is **uncategorized**: the project's time spent shows it split out (e.g. `6h (1.5h uncategorized)`, rolled up from sub-projects) and the detail page lists those entries under **Uncategorized time**, each with a **Move to task** picker that moves the whole entry to a member task (project totals don't change). **Start project timer** on the detail page logs time to the project-task (it joins today's list while timing). Month sections share one continuous timeline rail. **New project** form (top of the page) always creates the project-task (description defaults to the name) with optional due date and parent; the task already owning the tag (or else a task whose exid is the tag) is updated instead
 - **Settings** — Customize theme color, focus interval, time snap, and weekly/monthly goals
 - **File Sync** — Two-way sync with todo.txt / done.txt via File System Access API. Edits made in another editor are picked up within seconds (window focus + 5s polling) and merged line-by-line against the last-synced copy, so app writes never overwrite them. Deleting a line archives the task; lines typed without a `#exid` get one. After a reload use **Allow access** in the `...` menu if the browser asks again for file permission.
 
@@ -40,6 +40,12 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 
 ### Key Features
 
+#### Project Tasks in the Task List
+- A project-task (owning a tag via `project:<tag>`) is hidden from the task list; it stays visible only while its timer is running
+- Each `+project` label on a task row is a link to that project's page (one link per tag)
+- Searching from the task input lists matching projects (by tag, name or project-task description) in a **Projects** section; **Use project** fills the add form's Project field (choosing another appends it) without adding or timing the project-task
+- The add form's **More info → project** field suggests known projects and accepts `+a +b` (plain text = one project); its tags are added to any `+tags` typed in the task text
+
 #### Task Archiving
 - Tasks can be **archived** to remove them from today's active list without deleting them
 - Archived tasks remain in the database and appear in the add-task autocomplete
@@ -49,7 +55,8 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 
 #### Editing Tasks
 - Each task row ends with a chevron (›), always the right-most icon; it opens the **Edit task** screen (`#task/<id>`)
-- Edit description, project (several as `+a +b`; suggestions: known projects, then other task exids — tagging a task's exid makes that task a project), context, client, priority, due date and estimate; **Save** returns to the task list
+- Tasks off today's list held in memory (the 500 most recent, e.g. project-tasks) can be edited too; saving writes them straight to IndexedDB
+- Edit description, project (several as `+a +b`; suggestions: known project tags), context, client, priority, due date and estimate; **Save** returns to the task list
 - The edit screen slides in from the right and slides back out on return (off when reduced motion is preferred)
 - Blank fields clear the property; the task ID is read-only
 - Play/pause button next to the task ID starts/stops timing the task without leaving the screen
@@ -77,10 +84,10 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 - Modular plugin architecture for database schema management
 
 #### Data Indexes
-- Tasks are indexed by: `exid` (unique), `client`, `project` (legacy single-project field), `lastModified`, `deleted`
-- Task project tags are stored as a `projects` array; older records with a single `project` string are read via `taskProjects()` in `utils/projects.js`
+- Tasks are indexed by: `exid` (unique), `client`, `projects` (multiEntry), `lastModified`, `deleted`
+- Task project tags are stored as a `projects` array (`taskProjects()` in `utils/projects.js` still reads any legacy single `project` string)
 - Entries are indexed by: `id` (unique), `task`, `start`, `lastModified`, `deleted`
-- Projects created from the projects page live in the `projects` store (keyPath `tag`: `{ tag, due, parent, created }`)
+- Projects have no store of their own: a project-task carries `metadata.project = '<tag>'` (written to todo.txt as `project:<tag>`)
 - Indexes enable efficient queries for today's items, searches, and pagination
 
 #### Signal-Based Reactivity
@@ -93,7 +100,9 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 The application migrated from localStorage to IndexedDB in database versions 2 and 3:
 - **Version 2**: Migrated archived tasks from `localStorage.timesheet.archivedTasks` to IndexedDB
 - **Version 3**: Migrated archived entries from `localStorage.timesheet.archive` to IndexedDB
-- **Current (Version 6)**: All tasks and entries live in IndexedDB with soft delete support
+- **Version 6**: All tasks and entries live in IndexedDB with soft delete support
+- **Version 10**: `projects` store for projects created from the projects page
+- **Current (Version 11)**: Projects folded into project-tasks — each stored project and each implicit project-task (exid matching a `+tag`) gets `project:<its exid>` (stored due/parent fill blanks; stored-only projects get a new task), legacy `project` strings become `projects` arrays, the `project` index is replaced by a multiEntry `projects` index and the `projects` store is deleted
 
 There is no longer a separate "archive" storage - all data resides in IndexedDB, and the archive browser provides filtered views of historical data.
 
