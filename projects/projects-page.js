@@ -31,7 +31,7 @@ template.innerHTML = /*html*/`
             </div>
             <div class="row">
                 <div class="input-group">
-                    <label for="newProjectDescription">Description <small>(creates a project task)</small></label>
+                    <label for="newProjectDescription">Description <small>(optional; defaults to the name)</small></label>
                     <input id="newProjectDescription" name="description" type="text" autocomplete="off">
                 </div>
                 <div class="input-group">
@@ -108,7 +108,6 @@ const listItems = (projects) => projects.map(project => el('li', {}, projectCard
 customElements.define('projects-page', class extends HTMLElement {
     #projects;
     #offset;
-    #tasks;
     #unsubscribeSignals;
     #unsubscribeState;
 
@@ -118,10 +117,9 @@ customElements.define('projects-page', class extends HTMLElement {
         this.dispatchEvent(new ContextRequestEvent('state', (state, unsubscribe) => {
             this.#projects = state.projects;
             this.#offset = state.projectsOffset;
-            this.#tasks = state.allTasksWithDeleted;
             this.#unsubscribeState = unsubscribe;
             this.#unsubscribeSignals?.();
-            this.#unsubscribeSignals = effect(() => this.#render(), ...[this.#projects, this.#offset, this.#tasks].filter(Boolean));
+            this.#unsubscribeSignals = effect(() => this.#render(), ...[this.#projects, this.#offset].filter(Boolean));
         }, true));
 
         this.querySelector('[data-new-project]').addEventListener('submit', (ev) => {
@@ -156,7 +154,7 @@ customElements.define('projects-page', class extends HTMLElement {
         const offset = this.#offset?.value ?? 0;
         const { undated, months, hasEarlier, hasLater } = groupProjectsByMonth(this.#projects?.value || [], { offset });
 
-        this.querySelector('[data-new-project] datalist').replaceChildren(...projectOptions(this.#projects?.value, (this.#tasks?.value || []).filter(t => !t.deleted))
+        this.querySelector('[data-new-project] datalist').replaceChildren(...projectOptions(this.#projects?.value)
             .map(value => el('option', { value })));
 
         const undatedSection = this.querySelector('[data-undated]');

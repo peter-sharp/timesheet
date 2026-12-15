@@ -20,7 +20,7 @@ import { playTripleBeep } from "../media.js";
 import formatPrice from "../utils/formatPrice.js";
 import getNetIncome from "../utils/getNetIncome.js";
 import round1dp from "../utils/round1dp.js";
-import { taskProjects, projectName, parseProjectInput } from "../utils/projects.js";
+import { taskProjects, projectName, parseProjectInput, isProjectTask } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
 
 const template = document.createElement("template");
@@ -491,11 +491,6 @@ class TaskList extends HTMLElement {
 
   }
 
-  // A project-task is a task whose exid is a known +project tag
-  isProjectTask(task) {
-    return (this.#projectTags?.value || []).includes(String(task?.exid ?? ''));
-  }
-
   renderProjectOptions() {
     const datalist = this.newTaskForm?.querySelector("datalist");
     if (!datalist) return;
@@ -580,7 +575,7 @@ class TaskList extends HTMLElement {
 
     // Filter today's tasks (project-tasks are listed under Projects instead)
     const todayMatches = tasks.filter(t => {
-      if (!t || !t.exid || this.isProjectTask(t)) return false;
+      if (!t || !t.exid || isProjectTask(t)) return false;
       return t.description?.toLowerCase().includes(q) ||
         String(t.exid)?.toLowerCase().includes(q) ||
         taskProjects(t).some(p => p.toLowerCase().includes(q)) ||
@@ -648,7 +643,7 @@ class TaskList extends HTMLElement {
       const ul = document.createElement('ul');
       ul.className = 'tasks unstyled-list stack';
       ul.style.setProperty('--gap', '1.6em');
-      for (const task of archived.filter(t => !this.isProjectTask(t))) {
+      for (const task of archived.filter(t => !isProjectTask(t))) {
         const li = document.createElement('li');
         li.className = 'task-item task-item--archived-result';
         li.dataset.exid = task.exid;
@@ -720,7 +715,7 @@ class TaskList extends HTMLElement {
     const elTotals = this.elTotals;
 
     // Project-tasks are reached via their project page; a running one stays visible
-    let toRender = tasks.filter((x) => x && x.exid && (!this.isProjectTask(x) || x.timingState === "start"));
+    let toRender = tasks.filter((x) => x && x.exid && (!isProjectTask(x) || x.timingState === "start"));
     toRender = toRender.sort(sortByTodoTxt);
 
     // Build map of existing elements by exid so we can reuse them

@@ -39,6 +39,7 @@ const isComplete = (task) => !!task.complete || task.status === 'complete';
 customElements.define('project-detail', class extends HTMLElement {
     #projects;
     #tasks;
+    #allTasks;
     #unsubscribeSignals;
     #unsubscribeState;
 
@@ -48,9 +49,10 @@ customElements.define('project-detail', class extends HTMLElement {
         this.dispatchEvent(new ContextRequestEvent('state', (state, unsubscribe) => {
             this.#projects = state.projects;
             this.#tasks = state.tasks;
+            this.#allTasks = state.allTasksWithDeleted;
             this.#unsubscribeState = unsubscribe;
             this.#unsubscribeSignals?.();
-            this.#unsubscribeSignals = effect(() => this.#render(), this.#projects, this.#tasks);
+            this.#unsubscribeSignals = effect(() => this.#render(), ...[this.#projects, this.#tasks, this.#allTasks].filter(Boolean));
         }, true));
 
         this._onHashChange = () => {
@@ -84,8 +86,9 @@ customElements.define('project-detail', class extends HTMLElement {
         stat('hours', `${round1dp(project.hours)}h`);
         stat('estimate', `${round1dp(project.estimate)}h`);
 
-        // Task detail only edits tasks in today's list, so only link to those
-        const editable = new Set((this.#tasks?.value || []).map(t => String(t.exid)));
+        // Task detail edits tasks held in memory: today's list plus recent tasks
+        const editable = new Set([...(this.#tasks?.value || []), ...(this.#allTasks?.value || [])]
+            .filter(t => t && !t.deleted).map(t => String(t.exid)));
         const taskHref = (task) => editable.has(String(task.exid)) ? `#task/${encodeURIComponent(task.exid)}` : '';
 
         const dedicated = this.querySelector('[data-dedicated]');

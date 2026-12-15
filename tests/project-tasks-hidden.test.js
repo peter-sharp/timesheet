@@ -11,13 +11,12 @@ const rowExids = () => [...list().querySelectorAll('[data-task-totals] > [data-e
 async function seed(tasks = []) {
     const db = await TimesheetDB();
     for (const task of await db.getAllTasksIncludingDeleted(1000)) await db.permanentlyDeleteTask(task.exid);
-    for (const project of await db.getAllProjects()) await db.deleteProject(project.tag);
     appContext.filterQuery.value = '';
     appContext.tasks.value = tasks;
     await wait();
 }
 
-const projectTask = { exid: 'webapp', description: 'Build the web app', project: '' };
+const projectTask = { exid: 'webapp', description: 'Build the web app', projects: [], metadata: { type: 'project' } };
 const member = { exid: 'T1', description: 'Login page', projects: ['webapp', 'client_portal'] };
 
 TestRunner.test('project-tasks: project-task rows are hidden, members shown', async () => {
@@ -26,6 +25,12 @@ TestRunner.test('project-tasks: project-task rows are hidden, members shown', as
     const exids = rowExids();
     TestRunner.assert(!exids.includes('webapp'), 'project-task row should be hidden');
     TestRunner.assert(exids.includes('T1') && exids.includes('T2'), 'other tasks should be listed');
+});
+
+TestRunner.test('project-tasks: unmarked task whose exid matches a +tag stays visible', async () => {
+    await seed([{ exid: 'webapp', description: 'Not marked', projects: [] }, member]);
+    TestRunner.assert(rowExids().includes('webapp'), 'only type:project tasks are hidden');
+    await seed([]);
 });
 
 TestRunner.test('project-tasks: running project-task stays visible', async () => {

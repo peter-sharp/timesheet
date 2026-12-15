@@ -5,7 +5,7 @@ import newtemplateItem from "../utils/newTemplateItem.js";
 import timeLoop from "../utils/timeLoop.js";
 import calcDuration from "../utils/calcDuration.js";
 import { taskEstimate } from "../utils/estimate.js";
-import { projectOptions, projectInputValue } from "../utils/projects.js";
+import { projectInputValue } from "../utils/projects.js";
 
 // Drill-down screen for editing a task's properties. Routed via #task/<exid>
 const ROUTE = "#task/";
@@ -77,10 +77,10 @@ export const percentOfEstimate = (hours, estimate) =>
 
 class TaskDetail extends HTMLElement {
   #tasks;
+  #allTasks;
   #newEntry;
   #taskPastTotals;
-  #projects;
-  #allTasks;
+  #projectTags;
   #projectList;
   #unsubscribe = {};
   #form;
@@ -111,7 +111,6 @@ class TaskDetail extends HTMLElement {
   }
 
   #handleHashChange = () => {
-    if (exidFromHash(window.location.hash)) emitEvent(this, "loadProjects");
     this.render(true);
   };
 
@@ -123,26 +122,25 @@ class TaskDetail extends HTMLElement {
         "state",
         (state, unsubscribe) => {
           this.#tasks = state.tasks;
+          this.#allTasks = state.allTasksWithDeleted;
           this.#newEntry = state.newEntry;
           this.#taskPastTotals = state.taskPastTotals;
-          this.#projects = state.projects;
-          this.#allTasks = state.allTasksWithDeleted;
+          this.#projectTags = state.projectTags;
           this.#unsubscribe.state = unsubscribe;
           this.#unsubscribe.signals?.();
           this.#unsubscribe.signals = effect(
             () => this.render(false),
-            ...[this.#tasks, this.#newEntry, this.#taskPastTotals].filter(Boolean)
+            ...[this.#tasks, this.#allTasks, this.#newEntry, this.#taskPastTotals].filter(Boolean)
           );
           this.#unsubscribe.projects?.();
           this.#unsubscribe.projects = effect(
             () => this.renderProjectOptions(),
-            ...[this.#projects, this.#allTasks, this.#tasks].filter(Boolean)
+            ...[this.#projectTags].filter(Boolean)
           );
         },
         true
       )
     );
-    if (exidFromHash(window.location.hash)) emitEvent(this, "loadProjects");
     this.render(true);
     // Keep the % taken live while this task is being timed
     this.#loop = timeLoop(1000, () => {
@@ -158,13 +156,11 @@ class TaskDetail extends HTMLElement {
     this.#unsubscribe.state?.();
   }
 
-  // Project suggestions: known projects, then other task exids (excluding this task)
+  // Project suggestions: known project tags (excluding this task's own)
   renderProjectOptions() {
     const exid = exidFromHash(window.location.hash);
-    const tasks = [...(this.#tasks?.value || []), ...(this.#allTasks?.value || [])]
-      .filter((t) => !t.deleted && String(t.exid) !== exid);
     this.#projectList?.replaceChildren(
-      ...projectOptions(this.#projects?.value, tasks)
+      ...(this.#projectTags?.value || [])
         .filter((value) => value !== exid)
         .map((value) => Object.assign(document.createElement("option"), { value }))
     );
@@ -174,7 +170,9 @@ class TaskDetail extends HTMLElement {
   // task is shown, so in-progress edits aren't clobbered
   #currentTask() {
     const exid = exidFromHash(window.location.hash);
-    return exid ? (this.#tasks?.value || []).find((t) => t.exid === exid) : undefined;
+    // Today's tasks first, then recent tasks off today's list (e.g. project-tasks)
+    const match = (t) => t && !t.deleted && String(t.exid) === exid;
+    return exid ? (this.#tasks?.value || []).find(match) || (this.#allTasks?.value || []).find(match) : undefined;
   }
 
   render(navigated) {

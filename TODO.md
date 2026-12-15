@@ -2,6 +2,23 @@
 
 ## Features Implemented
 
+### ✅ Project-tasks are the only source of project data (v1.32.0, DB v11)
+
+- A project-task is marked explicitly: `metadata.type = 'project'` (`type:project` in todo.txt; round-trips as
+  unknown metadata). `isProjectTask` / `markProjectTask` in `utils/projects.js`. The implicit rule (exid matches a
+  `+tag`) is gone after migration.
+- DB v11 (`migrateProjectsToTasks` in `timesheetDb.js`, run when `oldVersion` is 1–10): marks implicit project-tasks,
+  turns stored projects into project-tasks (stored due/parent fill blanks), converts legacy `project` strings to
+  `projects`, replaces the `project` index with a multiEntry `projects` index and deletes the `projects` store.
+  Upgrade callbacks now receive `oldVersion`.
+- `buildProjects(tasks, hours, lastEntry)` (no `stored` argument); a self-tagged project-task isn't its own member.
+  `projectOptions(projects)` lists project tags only; task detail suggests `projectTags`.
+- `addProject` always creates/marks the project-task (description defaults to the name); an existing off-today task
+  is updated in place.
+- Task detail edits tasks off today's list (from `allTasksWithDeleted`); `updateTask` writes those to the DB.
+  Project detail links every in-memory task, incl. its project-task.
+- Follow-up: tasks older than the 500 most recent aren't in memory, so their task detail shows "not found".
+
 ### ✅ Project-tasks hidden from the task list (v1.31.0)
 
 - New `projectTags` signal in `app-context.js` (every `+tag` from in-memory tasks plus stored projects, recomputed on
@@ -10,9 +27,7 @@
   in search (project-tasks excluded from Today/Archived results). **Use project** fills/appends the add form's Project field.
 - `addTask` takes a `project` field value (`parseProjectInput`), merged with `+tags` in the raw text.
 - Search Today section no longer uses `CSS.escape` (missing in JSDOM).
-- Next (planned): commit 2 — project-task is the only source of project data; DB v11 migrates stored projects into
-  project-tasks, converts legacy `project` strings to `projects` and replaces the `project` index with a multiEntry
-  `projects` index. Commit 3 — uncategorized time (project-task's own entries) shown split in project totals, entries
+- Next (planned): commit 3 — uncategorized time (project-task's own entries) shown split in project totals, entries
   reassignable on the project page and timeline (task datalist restored), play button on the project page.
 
 ### ✅ Multiple projects per task & default project due date (v1.30.0)
@@ -22,7 +37,7 @@
 - `taskToLine` writes every tag; task lists/search show and match all tags; task detail Project field accepts `+a +b`.
 - `buildProjects` counts a task in each of its projects; a dedicated task's first other tag is its parent.
 - Project due falls back to the day after the project was first entered (stored `created` or earliest task `creationDate`).
-- Follow-up: the IndexedDB `project` index is now legacy (unused); replaced in the planned DB v11 migration (see v1.31.0).
+- ✅ The legacy IndexedDB `project` index was replaced in DB v11 (v1.32.0).
 
 ### ✅ Project creation & projects page tidy-up (v1.28.0)
 
@@ -34,7 +49,7 @@
 - Projects page: "New project" form; project cards use the task list's chevron drill-down link (name is plain text);
   months sit in one `.projects__timeline` with a continuous rail.
 - Task detail Project field has a datalist (project tags, then other task exids).
-- Follow-ups: edit/delete stored projects; stored projects aren't synced to todo.txt (only their dedicated tasks are).
+- Superseded in v1.32.0: the `projects` store was folded into project-tasks (DB v11).
 
 ### ✅ Projects view (v1.26.0)
 

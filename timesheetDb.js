@@ -1,4 +1,4 @@
-import { taskProjects } from "./utils/projects.js";
+import { taskProjects, projectName } from "./utils/projects.js";
 /**
  * TimesheetDB - A modular IndexedDB implementation for timesheet management
  * 
@@ -66,7 +66,7 @@ import { taskProjects } from "./utils/projects.js";
  */
 export default async function TimesheetDB() {
     const dbName = "timesheet";
-    const version = 10;
+    const version = 11;
     const request = indexedDB.open(dbName, version);
     const modules = TimesheetDB.modules.map(fn => fn());
     request.onupgradeneeded = (event) => {
@@ -74,7 +74,7 @@ export default async function TimesheetDB() {
         const transaction = event.target.transaction;
 
         modules.forEach(({upgrade}) => {
-            upgrade(db, version, transaction);
+            upgrade(db, version, transaction, event.oldVersion);
         })
     };
     
@@ -166,7 +166,7 @@ TimesheetDB.modules.push(function tasksDb() {
             // taskStore.createIndex("id", "id", { unique: true });
             taskStore.createIndex("exid", "exid", { unique: true });
             taskStore.createIndex("client", "client", { unique: false });
-            taskStore.createIndex("project", "project", { unique: false });
+            taskStore.createIndex("projects", "projects", { unique: false, multiEntry: true });
             taskStore.createIndex("lastModified", "lastModified", { unique: false });
             taskStore.createIndex("deleted", "deleted", { unique: false });
         }
@@ -176,7 +176,9 @@ TimesheetDB.modules.push(function tasksDb() {
         // if(!indexNames.includes("id")) taskStore.createIndex("id", "id", { unique: true });
         if(!indexNames.includes("exid")) taskStore.createIndex("exid", "exid", { unique: true });
         if(!indexNames.includes("client")) clientStore.createIndex("client", "client", { unique: false });
-        if(!indexNames.includes("project")) taskStore.createIndex("project", "project", { unique: false });
+        // v11: legacy single-`project` index replaced by a multiEntry `projects` index
+        if(indexNames.includes("project")) taskStore.deleteIndex("project");
+        if(!indexNames.includes("projects")) taskStore.createIndex("projects", "projects", { unique: false, multiEntry: true });
         if(!indexNames.includes("lastModified")) taskStore.createIndex("lastModified", "lastModified", { unique: false });
         if(!indexNames.includes("deleted")) taskStore.createIndex("deleted", "deleted", { unique: false });
 
@@ -964,33 +966,92 @@ TimesheetDB.modules.push(function fileHandlesDb() {
 });
 
 /**
- * Projects Module - Projects created from the projects page ({ tag, due, parent, created }).
- * Tag-derived projects (from task `+tags`) aren't stored; these add empty/undated projects.
+ * v11 migration: projects become explicit project-tasks (`metadata.type = 'project'`, exid = tag).
+ * - Legacy `project` strings become `projects` arrays.
+ * - Implicit project-tasks (exid matches some task's +tag) get the `type:project` marker.
+ * - Each project from the old `projects` store ({ tag, due, parent, created }) becomes, or marks,
+ *   its project-task (stored due/parent fill blanks); the store is then deleted.
+ * Runs inside the versionchange transaction (callbacks only, no foreign awaits).
+ * @param {IDBDatabase} db
+ * @param {IDBTransaction} transaction
+ * @returns {Promise<void>} resolves when every write has been queued and the reads finished
  */
+export function migrateProjectsToTasks(db, transaction) {
+    return new Promise((resolve, reject) => {
+        const taskStore = transaction.objectStore("tasks");
+        const withStored = (stored) => {
+            const all = taskStore.getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () => {
+                const storedByTag = Object.fromEntries(stored.filter(p => p?.tag).map(p => [String(p.tag), p]));
+                const tags = new Set([...all.result.flatMap(taskProjects), ...Object.keys(storedByTag)]);
+                const seen = new Set();
+                const cursorReq = taskStore.openCursor();
+                cursorReq.onerror = () => reject(cursorReq.error);
+                cursorReq.onsuccess = () => {
+                    const cursor = cursorReq.result;
+                    if (!cursor) {
+                        // Stored projects with no task yet get a new project-task
+                        for (const [tag, project] of Object.entries(storedByTag)) {
+                            if (seen.has(tag)) continue;
+                            const created = project.created ? new Date(project.created) : new Date();
+                            taskStore.add({
+                                exid: tag,
+                                id: created.getTime(),
+                                description: projectName(tag),
+                                projects: project.parent && project.parent !== tag ? [project.parent] : [],
+                                due: project.due || '',
+                                creationDate: created,
+                                lastModified: created,
+                                deleted: false,
+                                metadata: { type: 'project' }
+                            });
+                        }
+                        if (db.objectStoreNames.contains("projects")) db.deleteObjectStore("projects");
+                        resolve();
+                        return;
+                    }
+                    const task = { ...cursor.value };
+                    const exid = String(task.exid ?? '');
+                    seen.add(exid);
+                    let changed = false;
+                    if (!Array.isArray(task.projects)) {
+                        task.projects = taskProjects(task);
+                        changed = true;
+                    }
+                    if ('project' in task) {
+                        delete task.project;
+                        changed = true;
+                    }
+                    if (tags.has(exid) && task.metadata?.type !== 'project') {
+                        const project = storedByTag[exid];
+                        task.metadata = { ...task.metadata, type: 'project' };
+                        if (project?.due && !task.due) task.due = project.due;
+                        if (project?.parent && project.parent !== exid && !task.projects.length) task.projects = [project.parent];
+                        changed = true;
+                    }
+                    if (changed) cursor.update(task);
+                    cursor.continue();
+                };
+            };
+        };
+        if (!db.objectStoreNames.contains("projects")) return withStored([]);
+        const storedReq = transaction.objectStore("projects").getAll();
+        storedReq.onerror = () => reject(storedReq.error);
+        storedReq.onsuccess = () => withStored(storedReq.result || []);
+    });
+}
+
+/** Projects Module - runs the v11 migration (the old `projects` store is folded into project-tasks). */
 TimesheetDB.modules.push(function projectsDb() {
-    async function upgrade(db) {
-        if (!db.objectStoreNames.contains("projects")) {
-            db.createObjectStore("projects", { keyPath: "tag" });
+    async function upgrade(db, version, transaction, oldVersion = 0) {
+        if (oldVersion > 0 && oldVersion < 11 && transaction) {
+            await migrateProjectsToTasks(db, transaction).catch(e => console.error('v11 project migration failed:', e));
         }
     }
 
-    function init(db) {
-        async function putProject(project) {
-            const store = db.transaction(["projects"], "readwrite").objectStore("projects");
-            return await awaitEvt(store.put(project), 'onsuccess', 'onerror');
-        }
-
-        async function getAllProjects() {
-            const store = db.transaction(["projects"], "readonly").objectStore("projects");
-            return await awaitEvt(store.getAll(), 'onsuccess', 'onerror');
-        }
-
-        async function deleteProject(tag) {
-            const store = db.transaction(["projects"], "readwrite").objectStore("projects");
-            return await awaitEvt(store.delete(tag), 'onsuccess', 'onerror');
-        }
-
-        return { putProject, getAllProjects, deleteProject };
+    function init() {
+        return {};
     }
 
     return { init, upgrade };
