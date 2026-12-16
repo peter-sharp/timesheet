@@ -38,6 +38,7 @@ const assets = [
   "./fileSync.js",
   "./syncEngine.js",
   "./file-sync-menu.js",
+  "./file-sync-status.js",
   "./timesheetDb.js",
   "./timesheetStore.js",
   "./utils/Computed.js",

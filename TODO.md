@@ -2,6 +2,26 @@
 
 ## Features Implemented
 
+### ✅ todo.txt edits refresh task & project lists, with a sync status line (v1.37.0)
+
+**Problem:** adding tasks/projects to todo.txt could leave the lists unchanged with no explanation.
+- Projects page only rebuilt on navigation; now `_applyInbound` re-runs `handleLoadProjects` once the page has loaded it.
+- Lines added in the file had no `creationDate`, so a project with no `due:` and no logged time got no default
+  due date and was hidden. Imported lines now get `creationDate` = import time (written back to the file).
+- Lines without `#exid` keep the same generated exid across retried sync passes (`assignMissingExids` `pending` map)
+  so a file saved mid-sync can't add them twice.
+- New `fileSyncStatus` signal + `<file-sync-status>` footer item: last sync time, added/updated/removed counts,
+  "access needed" with an **Allow access** button (`grantFileAccess`), errors, and per-line warnings
+  (edit to a task deleted in the app, duplicate `#exid`, `project:<tag>` already owned by another task).
+- E2E: `server.cjs` static server (config referenced a missing `server.js`), `PW_CHROMIUM_PATH` to use a
+  preinstalled browser, `e2e/todo-txt-inbound.spec.cjs`; removed stale `file-sync-merge.spec.cjs` (tested the
+  removed `mergeTasks`); `seedFileHandle` uses a real OPFS handle and the current DB version.
+
+### Known: stale e2e specs (pre-existing)
+
+~34 Playwright specs fail on main before this change (batch-add, entry-crud, play-pause, prev-tasks-history,
+rollover-timestamp, state-management, task-crud, today-filter, totals, ...) — selectors/APIs drifted from the UI.
+
 ### ✅ Edit projects and their tasks from the project page (v1.35.0)
 
 - Project detail: **Name** / **Due** form (replaces the read-only Due stat). Only changed fields are sent to

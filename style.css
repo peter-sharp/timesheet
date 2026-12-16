@@ -1278,3 +1278,18 @@ hash-router {
     animation: none;
   }
 }
+
+/* Last todo.txt sync outcome (footer) */
+.file-sync-status > summary {
+  cursor: pointer;
+  font-size: 0.85em;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+file-sync-status[data-attention] .file-sync-status > summary {
+  color: var(--color-warning, #e0a000);
+  font-weight: bold;
+}
+.file-sync-status .popup-menu__body {
+  min-width: min(22em, 80vw);
+}

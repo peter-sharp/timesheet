@@ -1,6 +1,6 @@
 // Two-way todo.txt/done.txt sync: external edits are picked up and app writes never clobber them
 import TimesheetDB from '../timesheetDb.js';
-import { planInbound, renderFiles } from '../syncEngine.js';
+import { planInbound, renderFiles, assignMissingExids } from '../syncEngine.js';
 import { parseTodoTxt } from '../todoTxtFormat.js';
 
 const appContext = document.querySelector('app-context');
@@ -173,6 +173,24 @@ TestRunner.test('file sync: planInbound ignores unchanged lines and never resurr
 
   const first = planInbound({ baseTasks: null, fileTasks: [], dbTasks });
   TestRunner.assertEquals(first.removals.length, 0, 'no removals without a base');
+});
+
+TestRunner.test('file sync: planInbound warns about edits it skips', () => {
+  const baseTasks = [{ exid: 'W1', description: 'old' }];
+  const fileTasks = [{ exid: 'W1', description: 'edited' }, { exid: 'W2', description: 'first' }, { exid: 'W2', description: 'copy' }];
+  const dbTasks = [{ exid: 'W1', deleted: true }];
+  const { warnings, additions } = planInbound({ baseTasks, fileTasks, dbTasks });
+  TestRunner.assertEquals(warnings.length, 2, `two warnings, got ${JSON.stringify(warnings)}`);
+  TestRunner.assert(/deleted in the app/.test(warnings[0].reason), 'deleted-task edit explained');
+  TestRunner.assert(/duplicate/.test(warnings[1].reason), 'duplicate exid explained');
+  TestRunner.assertEquals(additions.map(t => t.description).join(), 'first', 'only the first duplicate is added');
+});
+
+TestRunner.test('file sync: assignMissingExids reuses pending exids across passes', () => {
+  const pending = new Map();
+  const [a] = assignMissingExids([{ description: 'no id' }], 100, pending);
+  const [b] = assignMissingExids([{ description: 'no id' }], 200, pending);
+  TestRunner.assertEquals(b.exid, a.exid, 'same line keeps its exid on a retried pass');
 });
 
 TestRunner.test('file sync: renderFiles keeps completed lines in todo.txt when done.txt is not linked', () => {

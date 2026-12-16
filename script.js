@@ -9,6 +9,7 @@ import "./tasks/task-detail.js";
 import "./pie-progress.js";
 import "./tasks/task-status.js";
 import "./file-sync-menu.js";
+import "./file-sync-status.js";
 import "./settings-form.js";
 import "./stats/stats.js";
 import "./projects/projects-page.js";
@@ -19,7 +20,7 @@ import { offsetHue, hexToHsla } from "./utils/colorUtils.js";
 import store from "./timesheetStore.js";
 import { effect } from "./utils/Signal.js";
 
-const APP_VERSION = "1.36.0";
+const APP_VERSION = "1.37.0";
 
 (async () => {
     // Register service worker
