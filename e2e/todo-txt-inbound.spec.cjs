@@ -107,4 +107,36 @@ test.describe('todo.txt inbound edits', () => {
     await page.locator('file-sync-status summary').click();
     await expect(page.locator('file-sync-status [name="grantAccess"]')).toBeVisible();
   });
+
+  test.describe('with a second tab open', () => {
+    const openSecondTab = async (context) => {
+      const page2 = await context.newPage();
+      await page2.goto('/');
+      await page2.waitForSelector('task-list form[data-new-task]');
+      await sync(page2);
+      return page2;
+    };
+
+    test('other tab shows the edit and never writes its stale copy back', async ({ page, context }) => {
+      await linkTodo(page, '#1 One\n#2 Two');
+      const page2 = await openSecondTab(context);
+      await writeTodo(page, (await readTodo(page)).replace('One', 'One edited') + '\n#3 Three new');
+      await sync(page);
+      await expect(page2.locator('task-list')).toContainText('One edited');
+      await sync(page2);
+      expect(await readTodo(page)).toContain('One edited');
+      await expect(page2.locator('task-list')).toContainText('Three new');
+    });
+
+    test('stale tab reloads before syncing even without the cross-tab message', async ({ page, context }) => {
+      await linkTodo(page, '#1 One\n#2 Two');
+      const page2 = await openSecondTab(context);
+      await page2.evaluate(() => document.querySelector('app-context')._channel?.close());
+      await writeTodo(page, (await readTodo(page)).replace('One', 'One edited'));
+      await sync(page);
+      await sync(page2);
+      expect(await readTodo(page)).toContain('One edited');
+      await expect(page2.locator('task-list')).toContainText('One edited');
+    });
+  });
 });

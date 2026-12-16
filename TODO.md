@@ -2,6 +2,19 @@
 
 ## Features Implemented
 
+### ✅ A second open tab no longer reverts todo.txt edits (v1.37.1)
+
+**Problem:** edits made in todo.txt showed up, then silently reverted. With the app open in two tabs/windows
+(or tab + installed PWA), the tab that didn't apply the edit still held the old tasks in memory. Both tabs share
+the stored last-synced base, so that tab saw "no external change", rendered its stale view tasks (which win over
+file lines in `renderFiles`) and wrote them back to the file and the DB.
+- `persistState` posts on a `BroadcastChannel('timesheet-state')`; other tabs `_reloadFromStore()`.
+- Guard in `_syncFilesOnce`: each tab remembers the base it last wrote (`_syncedBases`); if the stored base
+  differs, another tab synced since, so it reloads from the store before rendering.
+- E2E: two-tab tests in `e2e/todo-txt-inbound.spec.cjs` (with and without the broadcast).
+- Possible follow-up: same stale-tab overwrite can still happen for app-only edits made in a tab that missed a
+  broadcast (no file linked); consider a write stamp in the store.
+
 ### ✅ todo.txt edits refresh task & project lists, with a sync status line (v1.37.0)
 
 **Problem:** adding tasks/projects to todo.txt could leave the lists unchanged with no explanation.
