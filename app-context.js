@@ -8,6 +8,7 @@ import reduceDuration from './utils/reduceDuration.js';
 import extract from './utils/extract.js';
 import first from './utils/first.js';
 import last from './utils/last.js';
+import { getLinkedFiles, verifyPermission } from './fileSync.js';
 import { readLinkedFiles, linkedFilesChanged, parseFiles, parseBase, filesChangedExternally, assignMissingExids, planInbound, renderFiles, writeLinkedFiles } from './syncEngine.js';
 
 const FILE_POLL_MS = 5000;
@@ -132,6 +133,9 @@ customElements.define('app-context', class extends HTMLElement {
     projectError = signal('')
     // Open, non-project tasks a project page can link: tasks with no project first
     linkableTasks = signal([])
+    // Outcome of the last todo.txt/done.txt sync, shown so users see why the lists did or didn't change:
+    // { state: 'unlinked'|'syncing'|'ok'|'needs-access'|'error', at, added, updated, removed, needsAccess, warnings, error }
+    fileSyncStatus = signal({ state: 'unlinked', warnings: [] })
 
     stateProvider = new ContextProvider(this, 'state', {
         settings: this.settings,
@@ -161,7 +165,8 @@ customElements.define('app-context', class extends HTMLElement {
         projectTaskExids: this.projectTaskExids,
         projectEntries: this.projectEntries,
         projectError: this.projectError,
-        linkableTasks: this.linkableTasks
+        linkableTasks: this.linkableTasks,
+        fileSyncStatus: this.fileSyncStatus
     });
 
     connectedCallback() {
@@ -445,25 +450,43 @@ customElements.define('app-context', class extends HTMLElement {
             return this._fileSync;
         }
         this._fileSync = (async () => {
+            const summary = { added: 0, updated: 0, removed: 0, warnings: [], needsAccess: [], linked: false };
+            let error = null;
             do {
                 this._fileSyncAgain = false;
                 try {
-                    if (!await this._syncFilesOnce()) this._fileSyncAgain = true;
+                    if (!await this._syncFilesOnce(summary)) this._fileSyncAgain = true;
                 } catch (e) {
                     console.warn('File sync failed:', e);
+                    error = e?.message || String(e);
                 }
             } while (this._fileSyncAgain);
+            this._setFileSyncStatus(summary, error);
         })().finally(() => { this._fileSync = null; });
         return this._fileSync;
     }
 
-    // Returns false if a file changed mid-sync and another pass is needed
-    async _syncFilesOnce() {
+    _setFileSyncStatus({ added, updated, removed, warnings, needsAccess, linked }, error) {
+        const state = error ? 'error'
+            : needsAccess.length ? 'needs-access'
+            : linked ? 'ok' : 'unlinked';
+        this.fileSyncStatus.value = { state, at: new Date(), added, updated, removed, warnings, needsAccess, error };
+    }
+
+    // Returns false if a file changed mid-sync and another pass is needed.
+    // Counts and warnings are accumulated into `summary` for the sync status line.
+    async _syncFilesOnce(summary = { added: 0, updated: 0, removed: 0, warnings: [], needsAccess: [] }) {
         const files = await readLinkedFiles();
+        summary.needsAccess = files.needsAccess || [];
         if (!files.todo && !files.done) return true;
+        summary.linked = true;
+        if (this.fileSyncStatus.value.state !== 'syncing') {
+            this.fileSyncStatus.value = { ...this.fileSyncStatus.value, state: 'syncing' };
+        }
 
         const db = await TimesheetDB();
-        const fileTasks = assignMissingExids(parseFiles(files));
+        this._pendingExids ??= new Map();
+        const fileTasks = assignMissingExids(parseFiles(files), Date.now(), this._pendingExids);
 
         if (filesChangedExternally(files)) {
             const plan = planInbound({
@@ -472,6 +495,10 @@ customElements.define('app-context', class extends HTMLElement {
                 dbTasks: await db.getAllTasksIncludingDeleted(Infinity)
             });
             await this._applyInbound(db, plan);
+            summary.added += plan.additions.length;
+            summary.updated += plan.updates.length;
+            summary.removed += plan.removals.length;
+            summary.warnings = [...plan.warnings, ...this._projectClaimWarnings(fileTasks)];
         }
         await this._includeFileTasks(db, fileTasks);
 
@@ -481,7 +508,23 @@ customElements.define('app-context', class extends HTMLElement {
             dbTasks: await db.getAllTasksIncludingDeleted(Infinity),
             doneLinked: !!files.done
         });
-        return writeLinkedFiles(files, content);
+        const written = await writeLinkedFiles(files, content);
+        // Exids are now in the files, so later passes read them back
+        if (written) this._pendingExids.clear();
+        return written;
+    }
+
+    // File lines claiming a project tag (`project:<tag>`) that another task already owns
+    _projectClaimWarnings(fileTasks) {
+        const today = new Set(this.tasks.value.map(t => String(t?.exid)));
+        const known = [...this.tasks.value, ...this.allTasksWithDeleted.value.filter(t => t && !t.deleted && !today.has(String(t.exid)))];
+        const owners = projectOwners(known);
+        return fileTasks.filter(isProjectTask)
+            .filter(t => owners[projectTaskTag(t)] && String(owners[projectTaskTag(t)].exid) !== String(t.exid))
+            .map(t => ({
+                description: t.description || `#${t.exid}`,
+                reason: `project:${projectTaskTag(t)} is already owned by "${owners[projectTaskTag(t)].description}"; treated as a normal task`
+            }));
     }
 
     // Open tasks in todo.txt are always on today's list, however long since they were worked on
@@ -519,7 +562,8 @@ customElements.define('app-context', class extends HTMLElement {
                 const changes = viewChanges.get(String(t.exid));
                 return changes ? { ...withStatus(t, changes), lastModified: new Date() } : t;
             }),
-            ...additions.map((t, i) => ({ ...t, id: now + i, deleted: false, lastModified: new Date() }))
+            // creationDate marks when the line entered the app (projects use it for their default due date)
+            ...additions.map((t, i) => ({ ...t, creationDate: t.creationDate || new Date(), id: now + i, deleted: false, lastModified: new Date() }))
         ];
 
         for (const exid of removals) await this.handleArchiveTask({ exid });
@@ -527,6 +571,8 @@ customElements.define('app-context', class extends HTMLElement {
         this.recalculateTaskTotals();
         await this.persistState({ fileSync: false });
         await this.refreshTaskLists();
+        // Projects are derived on demand; refresh them once a page has asked for them
+        if (this._projectsLoaded) await this.handleLoadProjects();
     }
 
     // Main event handler - processes all state change events
@@ -602,6 +648,9 @@ customElements.define('app-context', class extends HTMLElement {
             case 'import':
                 this.handleImport(data);
                 break;
+            case 'grantFileAccess':
+                this.handleGrantFileAccess();
+                return; // sync persists its own changes
             case 'syncFiles':
                 this.syncFiles();
                 return; // sync persists its own changes
@@ -618,6 +667,7 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleLoadStats(data);
                 return; // skip persistState — stats are derived read-only data
             case 'loadProjects':
+                this._projectsLoaded = true;
                 this.handleLoadProjects(data);
                 return; // skip persistState — projects are derived read-only data
             case 'loadProjectEntries':
@@ -1285,6 +1335,15 @@ customElements.define('app-context', class extends HTMLElement {
         const exids = Object.values(owners).map(t => String(t.exid)).sort();
         if (tags.join('\n') !== this.projectTags.value.join('\n')) this.projectTags.value = tags;
         if (exids.join('\n') !== this.projectTaskExids.value.join('\n')) this.projectTaskExids.value = exids;
+    }
+
+    // Re-request browser permission for linked files (must run from a click), then sync
+    async handleGrantFileAccess() {
+        const { todoHandle, doneHandle } = await getLinkedFiles();
+        for (const handle of [todoHandle, doneHandle].filter(Boolean)) {
+            await verifyPermission(handle, { request: true });
+        }
+        await this.syncFiles();
     }
 
     // Builds project summaries from every non-deleted task (incl. archived) and all-time tracked hours

@@ -100,7 +100,7 @@ async function getEntryItems(page) {
  */
 async function seedIndexedDB(page, { tasks = [], entries = [] }) {
   await page.evaluate(async ({ tasks, entries }) => {
-    const request = indexedDB.open('timesheet', 6);
+    const request = indexedDB.open('timesheet'); // current version, whatever it is
     const db = await new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -134,13 +134,16 @@ async function seedIndexedDB(page, { tasks = [], entries = [] }) {
  */
 async function seedFileHandle(page, key, fileName) {
   await page.evaluate(async ({ key, fileName }) => {
-    const request = indexedDB.open('timesheet', 6);
+    const request = indexedDB.open('timesheet'); // current version, whatever it is
     const db = await new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+    // A real (OPFS) handle so permission checks work; OPFS access is always granted
+    const dir = await navigator.storage.getDirectory();
+    const handle = await dir.getFileHandle(fileName, { create: true });
     const tx = db.transaction(['fileHandles'], 'readwrite');
-    tx.objectStore('fileHandles').put({ key, fileName, linkedAt: new Date() });
+    tx.objectStore('fileHandles').put({ key, handle, fileName, linkedAt: new Date() });
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);

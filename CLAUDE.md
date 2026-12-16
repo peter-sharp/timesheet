@@ -25,8 +25,8 @@ Before or alongside implementing a feature, check whether it supersedes any exis
 
 Update the following version numbers (increment patch version for bug fixes, minor version for features):
 
-- **script.js**: Update `APP_VERSION` constant (currently "1.36.0")
-- **package.json**: Update `version` field (currently "1.36.0")
+- **script.js**: Update `APP_VERSION` constant (currently "1.37.0")
+- **package.json**: Update `version` field (currently "1.37.0")
 - **⚠️ IMPORTANT**: script.js and package.json versions **MUST match**
 - **timesheetStore.js**: Update `APP_VERSION` constant (currently "2.0") - only if storage schema changes
 
@@ -92,7 +92,7 @@ The `assets` array in serviceWorker.js should mirror the actual file structure. 
 **Root level:**
 - Core: script.js, app-context.js, store.js, style.css
 - Database: timesheetDb.js, timesheetStore.js
-- Sync: fileSync.js, syncEngine.js, file-sync-menu.js
+- Sync: fileSync.js, syncEngine.js, file-sync-menu.js, file-sync-status.js
 - Routing: hash-nav.js, hash-router.js
 - Data: todoTxtFormat.js, model.js, media.js
 - Components: current-task.js, time-duration.js, pie-progress.js

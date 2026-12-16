@@ -16,14 +16,19 @@ const FILES = [['todoFile', 'todoHandle', 'todoBase'], ['doneFile', 'doneHandle'
  */
 export async function readLinkedFiles() {
     const linked = await getLinkedFiles();
+    const needsAccess = [];
     const [todo, done] = await Promise.all(FILES.map(async ([key, handleKey, baseKey]) => {
         const handle = linked[handleKey];
-        if (!handle || !await verifyPermission(handle)) return null;
+        if (!handle) return null;
+        if (!await verifyPermission(handle)) {
+            needsAccess.push(key);
+            return null;
+        }
         const file = await handle.getFile();
         _lastSeen.set(key, file.lastModified);
         return { key, handle, text: await file.text(), lastModified: file.lastModified, base: linked[baseKey] };
     }));
-    return { todo, done };
+    return { todo, done, needsAccess };
 }
 
 /** Cheap poll: true if any accessible linked file changed since last read/write. */
@@ -55,10 +60,19 @@ export function parseBase({ todo, done }) {
 export const filesChangedExternally = ({ todo, done }) =>
     [todo, done].some(f => f && f.text !== f.base);
 
-/** Give lines typed without a #exid a fresh one so they can be tracked. */
-export function assignMissingExids(tasks, now = Date.now()) {
+/**
+ * Give lines typed without a #exid a fresh one so they can be tracked.
+ * `pending` (line text -> exid) keeps the same exid for a line across sync passes
+ * until it has been written back, so a retried pass can't add it twice.
+ */
+export function assignMissingExids(tasks, now = Date.now(), pending = new Map()) {
     let n = 0;
-    return tasks.map(t => t.exid ? t : { ...t, exid: String(now + n++) });
+    return tasks.map(t => {
+        if (t.exid) return t;
+        const line = taskToLine(t);
+        if (!pending.has(line)) pending.set(line, String(now + n++));
+        return { ...t, exid: pending.get(line) };
+    });
 }
 
 const pickFileFields = task => Object.fromEntries(
@@ -72,6 +86,7 @@ const pickFileFields = task => Object.fromEntries(
  * - updates:   [{ exid, changes }] lines edited externally (file wins for FILE_FIELDS)
  * - additions: tasks in the file that the app has never seen
  * - removals:  exids whose lines were deleted from the files since the last sync
+ * - warnings:  [{ description, reason }] edited lines that were not applied
  *
  * Tasks deleted in the app are never resurrected. Without a base (first sync)
  * every file line counts as edited and nothing counts as removed.
@@ -83,8 +98,16 @@ export function planInbound({ baseTasks, fileTasks, dbTasks }) {
 
     const updates = [];
     const additions = [];
+    const warnings = [];
+    const seen = new Set();
+    const warn = (task, reason) => warnings.push({ description: task.description || `#${task.exid}`, reason });
     for (const fileTask of fileTasks) {
         const exid = String(fileTask.exid);
+        if (seen.has(exid)) {
+            warn(fileTask, `duplicate #exid:${exid}; only the first line with it is used`);
+            continue;
+        }
+        seen.add(exid);
         const base = baseByExid.get(exid);
         if (base && taskToLine(base) === taskToLine(fileTask)) continue;
         const dbTask = dbByExid.get(exid);
@@ -92,7 +115,10 @@ export function planInbound({ baseTasks, fileTasks, dbTasks }) {
             additions.push(fileTask);
             continue;
         }
-        if (dbTask.deleted) continue;
+        if (dbTask.deleted) {
+            warn(fileTask, 'task was deleted in the app; edit ignored (remove the line or give it a new #exid)');
+            continue;
+        }
         const changes = pickFileFields(fileTask);
         if (dbTask.archived) changes.archived = false;
         updates.push({ exid: dbTask.exid, changes });
@@ -105,7 +131,7 @@ export function planInbound({ baseTasks, fileTasks, dbTasks }) {
         }).map(exid => dbByExid.get(exid).exid)
         : [];
 
-    return { updates, additions, removals };
+    return { updates, additions, removals, warnings };
 }
 
 /**

@@ -8,14 +8,14 @@ test.describe('File Sync Menu', () => {
   });
 
   test('popup menu opens when clicking ... in footer', async ({ page }) => {
-    const details = page.locator('footer .popup-menu');
+    const details = page.locator('footer .popup-menu:has(file-sync-menu)');
     const summary = details.locator('summary');
     await summary.click();
     await expect(details).toHaveAttribute('open', '');
   });
 
   test('Link todo.txt and Link done.txt buttons are visible', async ({ page }) => {
-    const details = page.locator('footer .popup-menu');
+    const details = page.locator('footer .popup-menu:has(file-sync-menu)');
     await details.locator('summary').click();
     await expect(page.locator('file-sync-menu [name="linkTodo"]')).toBeVisible();
     await expect(page.locator('file-sync-menu [name="linkDone"]')).toBeVisible();
@@ -27,7 +27,7 @@ test.describe('File Sync Menu', () => {
     await page.reload();
     await page.waitForSelector('task-list form[data-new-task]', { timeout: 10000 });
 
-    const details = page.locator('footer .popup-menu');
+    const details = page.locator('footer .popup-menu:has(file-sync-menu)');
     await details.locator('summary').click();
 
     await expect(page.locator('file-sync-menu [data-todo-linked]')).toBeVisible();
@@ -49,7 +49,7 @@ test.describe('File Sync Menu', () => {
       parent.appendChild(fresh);
     });
 
-    const details = page.locator('footer .popup-menu');
+    const details = page.locator('footer .popup-menu:has(file-sync-menu)');
     await details.locator('summary').click();
 
     await expect(page.locator('file-sync-menu [data-unsupported]')).toBeVisible();
