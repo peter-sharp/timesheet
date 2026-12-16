@@ -39,6 +39,9 @@ async function withLinkedFiles(files, fn) {
     })
   });
   TimesheetDB.modules.push(override);
+  // Fresh files per test: forget the previous test's last-synced copy, which would
+  // otherwise look like another tab had synced and trigger a reload from the store
+  appContext._syncedBases = undefined;
   try {
     await fn();
   } finally {

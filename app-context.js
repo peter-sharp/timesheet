@@ -198,6 +198,13 @@ customElements.define('app-context', class extends HTMLElement {
         };
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
 
+        // Other open tabs/windows of the app: reload when one of them saves, so this tab's
+        // stale in-memory tasks never get written back over newer data (or todo.txt edits)
+        if (typeof BroadcastChannel === 'function') {
+            this._channel = new BroadcastChannel('timesheet-state');
+            this._channel.onmessage = () => this._reloadFromStore().catch(e => console.warn('Reload from other tab failed:', e));
+        }
+
         // Editing todo.txt in a side-by-side editor doesn't change visibility, so
         // also sync on window focus and poll file timestamps while visible
         this._handleFocus = () => this.scheduleFileSync();
@@ -217,6 +224,7 @@ customElements.define('app-context', class extends HTMLElement {
         document.removeEventListener('visibilitychange', this._handleVisibilityChange);
         window.removeEventListener('focus', this._handleFocus);
         clearInterval(this._filePoll);
+        this._channel?.close();
     }
 
     // Check if the date has rolled over (app left open past midnight)
@@ -248,6 +256,22 @@ customElements.define('app-context', class extends HTMLElement {
         // Day rolled over: yesterday's hours are now past hours
         await this.refreshTaskPastTotals(this.tasks.value.map(t => t.exid));
         this.scheduleFileSync();
+    }
+
+    // Replace in-memory state with what's stored (another tab saved newer data)
+    async _reloadFromStore() {
+        const fresh = await store.read();
+        this.entries.value = [...fresh.entries];
+        this.tasks.value = [...fresh.tasks];
+        this.clients.value = [...(fresh.clients || [])];
+        this.currentTask.value = fresh.currentTask || {};
+        this.deleted.value = fresh.deleted || [];
+        this.deletedTasks.value = fresh.deletedTasks || [];
+        await this._ensureEntryTasksLoaded();
+        this.recalculateTaskTotals();
+        this.recalculateTotals();
+        await this.refreshTaskLists();
+        if (this._projectsLoaded) await this.handleLoadProjects();
     }
 
     // Loads previous-days hours for the given task(s) into taskPastTotals. Entries already held
@@ -480,6 +504,13 @@ customElements.define('app-context', class extends HTMLElement {
         summary.needsAccess = files.needsAccess || [];
         if (!files.todo && !files.done) return true;
         summary.linked = true;
+
+        // Another tab synced since this one last did: its view of the tasks is stale, so
+        // reload before rendering, otherwise old descriptions would overwrite the file
+        const bases = { todo: files.todo?.base ?? null, done: files.done?.base ?? null };
+        if (this._syncedBases && ['todo', 'done'].some(k => files[k] && bases[k] !== this._syncedBases[k])) {
+            await this._reloadFromStore();
+        }
         if (this.fileSyncStatus.value.state !== 'syncing') {
             this.fileSyncStatus.value = { ...this.fileSyncStatus.value, state: 'syncing' };
         }
@@ -509,8 +540,11 @@ customElements.define('app-context', class extends HTMLElement {
             doneLinked: !!files.done
         });
         const written = await writeLinkedFiles(files, content);
-        // Exids are now in the files, so later passes read them back
-        if (written) this._pendingExids.clear();
+        if (written) {
+            // Exids are now in the files, so later passes read them back
+            this._pendingExids.clear();
+            this._syncedBases = { todo: files.todo ? content.todo : null, done: files.done ? content.done : null };
+        }
         return written;
     }
 
@@ -1814,6 +1848,7 @@ customElements.define('app-context', class extends HTMLElement {
             deleted: this.deleted.value,
             deletedTasks: this.deletedTasks.value
         });
+        this._channel?.postMessage('persisted');
         // Two-way file sync (idle, coalesced) — merges external edits before writing
         if (fileSync) this.scheduleFileSync();
     }
