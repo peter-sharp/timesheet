@@ -2,6 +2,37 @@
 
 ## Features Implemented
 
+### ✅ Fix lost adds on reload; e2e suite brought up to date (v1.40.1)
+
+- Bug: `addTask`, `changedEntry` (timeline new/edited entry) and `fillGap` handlers await the DB (`ensureTask`, archived
+  lookup) before changing state, but `handleStateEvent` saved straight after calling them, so the save ran first and a
+  new task or entry was lost on reload. They now go through `persistAfter()`, which saves once the handler finishes.
+- E2E specs updated to current UI: entries are `<details data-id>` (`openFirstEntry` helper), rows render
+  `client:x`/`+proj` (stripped in `getTaskItems`), DB opened at its current version, focus interval default 50 min,
+  Settings route exists, multi-line batch add via paste.
+- Tests for removed UI rewritten against what replaced it: prev-tasks datalist → `past-task-search.spec.cjs`
+  (search + Add to today); per-row delete button (hidden pending relocation) → archive tests in `task-crud.spec.cjs`.
+- Possible follow-up: `index.html` `section#settings` and `settings-form`'s `form#settings` share an id.
+
+### ✅ Date pickers for scheduled and due dates (v1.40.0)
+
+- Add form **More info** has `scheduled` and `due` date pickers (single-task add only, like exid/client); they override
+  `t:`/`due:` typed in the task text. Task detail **Due** is a date picker (falls back to text for non-ISO dues).
+- Fix: `due:` typed in the add box (single and batch) was parsed but dropped; it's now kept.
+- Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
+
+### ✅ Schedule tasks with a start date, `t:YYYY-MM-DD` (v1.39.0)
+
+- todo.txt threshold add-on `t:` round-trips as `task.scheduled` (`utils/schedule.js`; legacy `metadata.t` is still read).
+- A task scheduled after today stays off today's list (`getTasksModifiedToday`, `_addOpenTasksToToday` and so
+  carry-over / open todo.txt lines skip it; `_moveFutureTasksOff` takes it off after add, edit or inbound sync).
+- On load and day rollover `_addScheduledTasksToToday` lists open tasks whose date has arrived; they carry over until
+  complete. Starting a future task (or logging time on it) moves its date to today.
+- `upcomingTasks` signal (from `getScheduledTasks`) feeds a collapsed **Upcoming** section on the tasks page, grouped
+  by day with start/edit buttons; upcoming tasks are still written to todo.txt. Task detail has a **Scheduled** date field.
+- Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
+- Possible follow-ups: scheduled tasks on past day sections even when not worked; drag a task onto a day.
+
 ### ✅ Delete projects (v1.38.0)
 
 **Delete project** button on the project page (native `confirm()`, then back to `#projects`).
@@ -176,7 +207,7 @@ Archiving bumped `lastModified` to today, so `searchArchivedTasks` hid it. Archi
 - Every open (not completed/deleted/archived) task in a linked todo.txt is listed today on each sync, however long
   since it was last worked on (`_includeFileTasks` in `app-context.js`). Touches `lastModified` so it stays on reload.
 - Replaces the v1.18.0 rollover guard for open todo.txt lines; remove a line from todo.txt to drop the task.
-- Shares `_addOpenTasksToToday` with carry-over. Possible follow-up: `t:`/`due:` markers for scheduling ahead.
+- Shares `_addOpenTasksToToday` with carry-over. `t:` scheduling added in v1.39.0.
 
 ### ✅ Carry-over keeps tasks for 3 worked days (v1.21.1)
 
@@ -188,7 +219,7 @@ Archiving bumped `lastModified` to today, so `searchArchivedTasks` hid it. Archi
 - On load and day rollover, `app-context.js` `_carryOverPreviousDayTasks` lists tasks with entries on the most recent
   previous day with entries (`getPreviousDayWithEntries`, so weekends/gaps are skipped), excluding complete/archived.
 - Touches `lastModified` so they stay on reload and are written to todo.txt like any listed task.
-- Possible follow-up: settings toggle to disable; todo.txt `t:`/`due:` marker to pull in tasks explicitly.
+- Possible follow-up: settings toggle to disable; todo.txt `t:` start date added in v1.39.0.
 
 ### ✅ Remaining estimate at the bottom of the task list (v1.20.0)
 

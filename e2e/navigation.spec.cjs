@@ -53,12 +53,12 @@ test.describe('Navigation', () => {
     await expect(archiveSection).toHaveCount(0);
   });
 
-  test('no settings route exists', async ({ page }) => {
+  test('settings route shows the settings form', async ({ page }) => {
     await page.goto('/#settings');
     await page.waitForTimeout(200);
 
-    const settingsSection = page.locator('#settings');
-    await expect(settingsSection).toHaveCount(0);
+    await expect(page.locator('section#settings')).toBeVisible();
+    await expect(page.locator('settings-form input[name="focusInterval"]')).toBeVisible();
   });
 
   test('no sync route exists', async ({ page }) => {

@@ -15,6 +15,7 @@ const FILE_POLL_MS = 5000;
 // Unfinished tasks carry over while they have time logged within this many previous days with entries
 const CARRY_OVER_DAYS = 3;
 import { isEstimateMet } from './utils/estimate.js';
+import { dateKey, isIsoDate, scheduledDate, isFutureScheduled, isScheduledDue, withSchedule, scheduleOn, startedToday } from './utils/schedule.js';
 import { buildProjects, taskProjects, extractProjects, parseProjectInput, isProjectTask, markProjectTask, projectName, projectOwners, projectTaskTag } from './utils/projects.js';
 
 // Pure function: calculate gaps between entries
@@ -112,6 +113,8 @@ customElements.define('app-context', class extends HTMLElement {
     allTasksWithDeleted = signal([])
     historicalDays = signal([])
     noMoreEntries = signal(false)
+    // Open tasks scheduled (t:YYYY-MM-DD) after today, soonest first; kept off today's list
+    upcomingTasks = signal([])
     weeklyStats = signal(null)
     monthlyStats = signal(null)
     monthlyTrend = signal([])
@@ -153,6 +156,7 @@ customElements.define('app-context', class extends HTMLElement {
         allTasksWithDeleted: this.allTasksWithDeleted,
         historicalDays: this.historicalDays,
         noMoreEntries: this.noMoreEntries,
+        upcomingTasks: this.upcomingTasks,
         weeklyStats: this.weeklyStats,
         monthlyStats: this.monthlyStats,
         monthlyTrend: this.monthlyTrend,
@@ -250,6 +254,7 @@ customElements.define('app-context', class extends HTMLElement {
         this.noMoreEntries.value = false;
         await this._ensureEntryTasksLoaded();
         await this._carryOverPreviousDayTasks();
+        await this._addScheduledTasksToToday();
         this.recalculateTaskTotals();
         this.recalculateTotals();
         await this.refreshTaskLists();
@@ -307,9 +312,11 @@ customElements.define('app-context', class extends HTMLElement {
         for (const exid of missingExids) {
             const task = allTasks.find(t => t.exid === exid);
             if (task) {
-                // Touch lastModified so this task is included in getTasksModifiedToday() on next load
-                await db.updateTask({ ...task, lastModified: today }, { preserveTimestamp: false });
-                loadedTasks.push({ ...task, lastModified: today });
+                // Touch lastModified so this task is included in getTasksModifiedToday() on next load.
+                // Worked on today, so a later scheduled start moves to today.
+                const loaded = { ...startedToday(task), lastModified: today };
+                await db.updateTask(loaded, { preserveTimestamp: false });
+                loadedTasks.push(loaded);
             }
         }
 
@@ -341,12 +348,47 @@ customElements.define('app-context', class extends HTMLElement {
         await this._addOpenTasksToToday(db, exids);
     }
 
+    // Open tasks whose scheduled start (t:) has arrived join today's list and carry over until complete
+    async _addScheduledTasksToToday() {
+        const db = await TimesheetDB();
+        const listed = new Set(this.tasks.value.map(t => String(t.exid)));
+        const today = dateKey();
+        const exids = (await db.getScheduledTasks())
+            .filter(t => isScheduledDue(t, today) && !listed.has(String(t.exid)))
+            .map(t => t.exid);
+        return this._addOpenTasksToToday(db, exids);
+    }
+
+    // Tasks scheduled after today leave today's list: saved to the DB and shown under Upcoming instead.
+    // A task being timed stays put.
+    async _moveFutureTasksOff() {
+        const today = dateKey();
+        const timing = this.newEntry.value?.start ? String(this.newEntry.value.task) : null;
+        const future = this.tasks.value.filter(t => isFutureScheduled(t, today) && String(t.exid) !== timing);
+        if (!future.length) return;
+        const db = await TimesheetDB();
+        for (const task of future) await db.updateTask(task);
+        const moved = new Set(future.map(t => String(t.exid)));
+        this.tasks.value = this.tasks.value.filter(t => !moved.has(String(t.exid)));
+        this.todaysTasks.value = this.todaysTasks.value.filter(t => !moved.has(String(t.exid)));
+        this.upcomingTasks.value = await this._loadUpcomingTasks(db);
+    }
+
+    async _loadUpcomingTasks(db) {
+        const today = dateKey();
+        return (await db.getScheduledTasks())
+            .filter(t => isFutureScheduled(t, today))
+            .sort((a, b) => scheduledDate(a).localeCompare(scheduledDate(b)));
+    }
+
     // Lists the given tasks today if they're still open. Touches lastModified so they stay on reload.
     async _addOpenTasksToToday(db, exids) {
         if (!exids.length) return [];
         const today = new Date();
         const added = (await db.getTasksByExids(exids))
             .filter(t => !t.complete && t.status !== 'complete' && !t.archived && !t.deleted)
+            // Not before its scheduled start
+            .filter(t => !isFutureScheduled(t))
             .map(t => ({ ...t, lastModified: today }));
         if (!added.length) return [];
 
@@ -404,6 +446,7 @@ customElements.define('app-context', class extends HTMLElement {
         this.allTasks.value = await db.getRecentTasks(500);
         this.todaysTasks.value = await db.getTodaysTasks();
         this.allTasksWithDeleted.value = await db.getAllTasksIncludingDeleted(500);
+        this.upcomingTasks.value = await this._loadUpcomingTasks(db);
     }
 
     // Initialize state from storage
@@ -430,6 +473,9 @@ customElements.define('app-context', class extends HTMLElement {
         // Bring unfinished tasks worked on the previous workday into today's list
         await this._carryOverPreviousDayTasks();
 
+        // Tasks whose scheduled start has arrived (and stay until complete)
+        await this._addScheduledTasksToToday();
+
         // Calculate initial totals
         this.recalculateTaskTotals();
         this.recalculateTotals();
@@ -448,6 +494,7 @@ customElements.define('app-context', class extends HTMLElement {
         this.allTasks.value = await db.getRecentTasks(500);
         this.todaysTasks.value = await db.getTodaysTasks();
         this.allTasksWithDeleted.value = await db.getAllTasksIncludingDeleted(500);
+        this.upcomingTasks.value = await this._loadUpcomingTasks(db);
 
         // Project tags follow task changes
         this._unsubProjectTags?.();
@@ -535,7 +582,8 @@ customElements.define('app-context', class extends HTMLElement {
 
         const content = renderFiles({
             fileTasks,
-            viewTasks: this.tasks.value,
+            // Upcoming tasks are off today's list but still belong in todo.txt
+            viewTasks: [...this.tasks.value, ...this.upcomingTasks.value],
             dbTasks: await db.getAllTasksIncludingDeleted(Infinity),
             doneLinked: !!files.done
         });
@@ -602,11 +650,21 @@ customElements.define('app-context', class extends HTMLElement {
 
         for (const exid of removals) await this.handleArchiveTask({ exid });
 
+        // Lines scheduled after today (t:) leave today's list
+        await this._moveFutureTasksOff();
         this.recalculateTaskTotals();
         await this.persistState({ fileSync: false });
         await this.refreshTaskLists();
         // Projects are derived on demand; refresh them once a page has asked for them
         if (this._projectsLoaded) await this.handleLoadProjects();
+    }
+
+    // Handlers that await the DB before changing state (e.g. ensureTask) must be saved once they
+    // finish: persisting straight after the call would save the old state, losing the change on reload
+    persistAfter(pending) {
+        return pending
+            .then(() => this.persistState())
+            .catch(e => console.error('State update failed:', e));
     }
 
     // Main event handler - processes all state change events
@@ -622,14 +680,14 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleClearNewEntry();
                 break;
             case 'changedEntry':
-                this.handleChangedEntry(data);
-                break;
+                this.persistAfter(this.handleChangedEntry(data));
+                return;
             case 'deleteEntry':
                 this.handleDeleteEntry(data);
                 break;
             case 'fillGap':
-                this.handleFillGap(data);
-                break;
+                this.persistAfter(this.handleFillGap(data));
+                return;
             case 'startTask':
                 // Tasks off today's list (e.g. a project-task started from its project page) join it first
                 if (!this.tasks.value.some(t => String(t.exid) === String(data.exid))) {
@@ -645,8 +703,8 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleStopTask(data);
                 break;
             case 'addTask':
-                this.handleAddTask(data);
-                break;
+                this.persistAfter(this.handleAddTask(data));
+                return;
             case 'addTasks':
                 this.handleAddTasks(data);
                 break;
@@ -884,9 +942,14 @@ customElements.define('app-context', class extends HTMLElement {
             const statusUpdate = x.status !== "complete"
                 ? { status: "in-progress", lastModified: new Date() }
                 : {};
-            return { ...x, timingState: "start", ...statusUpdate };
+            // Starting a task scheduled for later starts it today
+            return { ...startedToday(x), timingState: "start", ...statusUpdate };
         });
         this.currentTask.value = this.tasks.value.find(x => x.exid === exid) || {};
+        // Started from Upcoming: it now starts today
+        if (this.upcomingTasks.value.some(t => String(t.exid) === String(exid))) {
+            this.upcomingTasks.value = this.upcomingTasks.value.filter(t => String(t.exid) !== String(exid));
+        }
     }
 
     handleStopTask({ exid }) {
@@ -928,7 +991,8 @@ customElements.define('app-context', class extends HTMLElement {
         this.recalculateTotals();
     }
 
-    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject }) {
+    // scheduled/due come from the add form's date pickers and override t:/due: typed in the raw text
+    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject, scheduled: providedScheduled, due: providedDue }) {
         // Extract todo.txt priority notation e.g. "(A) task description"
         const priorityMatch = (raw || '').match(/^\(([A-Z])\)\s*/);
         const inputPriority = priorityMatch ? priorityMatch[1] : undefined;
@@ -945,6 +1009,7 @@ customElements.define('app-context', class extends HTMLElement {
         const taskExid = String(providedExid || exid || Date.now());
         const taskClient = providedClient || client;
         const taskEstimate = String(providedEstimate || estimate || '');
+        const taskDue = String(providedDue || due || '').trim();
 
         // Extract any additional key:value metadata and clean description
         const metadata = {};
@@ -969,6 +1034,9 @@ customElements.define('app-context', class extends HTMLElement {
         // Clean up description (remove extra spaces)
         cleanDescription = cleanDescription.trim().replace(/\s+/g, ' ');
 
+        // Picked start date wins over typed t: (withSchedule moves it to task.scheduled)
+        if (isIsoDate(providedScheduled)) metadata.t = providedScheduled;
+
         // Check if task with this exid already exists
         const existingTaskIndex = this.tasks.value.findIndex(t => t.exid === taskExid);
 
@@ -976,17 +1044,18 @@ customElements.define('app-context', class extends HTMLElement {
             // Update existing task with new info
             this.tasks.value = this.tasks.value.map((task, index) =>
                 index === existingTaskIndex
-                    ? {
+                    ? withSchedule({
                         ...task,
                         client: taskClient || task.client,
                         projects: projects.length ? projects : taskProjects(task),
                         context: context || task.context,
                         estimate: taskEstimate || task.estimate || '',
+                        due: taskDue || task.due || '',
                         description: cleanDescription || task.description,
                         ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                         ...(Object.keys(metadata).length > 0 ? { metadata: { ...task.metadata, ...metadata } } : {}),
                         lastModified: new Date()
-                    }
+                    })
                     : task
             );
 
@@ -1007,27 +1076,29 @@ customElements.define('app-context', class extends HTMLElement {
             if (archivedTask) {
                 // Unarchive the existing task and add back to today's list
                 await db.unarchiveTask(taskExid);
-                const restoredTask = {
+                const restoredTask = withSchedule({
                     ...archivedTask,
                     archived: false,
                     client: taskClient || archivedTask.client,
                     projects: projects.length ? projects : taskProjects(archivedTask),
                     context: context || archivedTask.context,
                     estimate: taskEstimate || archivedTask.estimate || '',
+                    due: taskDue || archivedTask.due || '',
                     description: cleanDescription || archivedTask.description,
                     ...(Object.keys(metadata).length > 0 ? { metadata: { ...archivedTask.metadata, ...metadata } } : {}),
                     lastModified: new Date()
-                };
+                });
                 this.tasks.value = [...this.tasks.value, restoredTask];
                 this.todaysTasks.value = [restoredTask, ...this.todaysTasks.value];
             } else {
                 // Add new task
-                const newTask = {
+                const newTask = withSchedule({
                     exid: taskExid,
                     client: taskClient,
                     projects,
                     context: context || '',
                     estimate: taskEstimate,
+                    due: taskDue,
                     description: cleanDescription,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
@@ -1035,7 +1106,7 @@ customElements.define('app-context', class extends HTMLElement {
                     id: Date.now(),
                     mostRecentEntry: new Date(),
                     lastModified: new Date()
-                };
+                });
 
                 this.tasks.value = [...this.tasks.value, newTask];
 
@@ -1052,6 +1123,9 @@ customElements.define('app-context', class extends HTMLElement {
                 this.clients.value = [...this.clients.value, { name: taskClient }];
             }
         }
+
+        // Added with a later start (t:YYYY-MM-DD): goes to Upcoming
+        await this._moveFutureTasksOff();
     }
 
     handleAddTasks({ tasks: taskInputs }) {
@@ -1100,25 +1174,27 @@ customElements.define('app-context', class extends HTMLElement {
 
             if (existingTask) {
                 // Update existing task with new info
-                updatedTasks.push({
+                updatedTasks.push(withSchedule({
                     ...existingTask,
                     client: taskClient || existingTask.client,
                     projects: projects.length ? projects : taskProjects(existingTask),
                     context: context || existingTask.context,
                     estimate: estimate || existingTask.estimate || '',
+                    due: due || existingTask.due || '',
                     description: cleanDescription || existingTask.description,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata: { ...existingTask.metadata, ...metadata } } : {}),
                     lastModified: new Date()
-                });
+                }));
             } else {
                 // Add new task
-                newTasks.push({
+                newTasks.push(withSchedule({
                     exid: taskExid,
                     client: taskClient,
                     projects,
                     context: context || '',
                     estimate: estimate || '',
+                    due: due || '',
                     description: cleanDescription,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
@@ -1126,7 +1202,7 @@ customElements.define('app-context', class extends HTMLElement {
                     id: Date.now() + newTasks.length,
                     mostRecentEntry: new Date(),
                     lastModified: new Date()
-                });
+                }));
             }
 
             if (taskClient && !newClients.has(taskClient)) {
@@ -1164,6 +1240,9 @@ customElements.define('app-context', class extends HTMLElement {
         if (addedClients.length) {
             this.clients.value = [...this.clients.value, ...addedClients];
         }
+
+        // Tasks added with a later start (t:YYYY-MM-DD) go to Upcoming
+        this._moveFutureTasksOff().catch(e => console.error('Failed to move scheduled tasks:', e));
     }
 
     async handleArchiveTask({ exid }) {
@@ -1230,7 +1309,8 @@ customElements.define('app-context', class extends HTMLElement {
     }
 
     // Edit task properties from the task detail screen. Blank values clear the field.
-    handleUpdateTask({ exid, description, project, projects, context, client, due, estimate, priority }) {
+    // `scheduled` (YYYY-MM-DD start date) is only changed when given: '' clears it.
+    async handleUpdateTask({ exid, description, project, projects, context, client, due, estimate, priority, scheduled }) {
         const clean = (value, sigil) => String(value ?? '').trim().replace(sigil, '');
         const changes = {
             description: clean(description),
@@ -1243,20 +1323,36 @@ customElements.define('app-context', class extends HTMLElement {
             lastModified: new Date()
         };
         const matches = t => String(t.exid) === String(exid);
-        const applyChanges = t => matches(t) ? { ...t, ...changes } : t;
+        const reschedule = t => scheduled === undefined ? t : scheduleOn(t, clean(scheduled));
+        const applyChanges = t => matches(t) ? reschedule({ ...t, ...changes }) : t;
         const inToday = this.tasks.value.some(matches);
+        const upcoming = this.upcomingTasks.value.find(matches);
         this.tasks.value = this.tasks.value.map(applyChanges);
         this.todaysTasks.value = this.todaysTasks.value.map(applyChanges);
         this.allTasksWithDeleted.value = this.allTasksWithDeleted.value.map(applyChanges);
-        // persistState only saves today's list: write other tasks (e.g. project-tasks) directly
-        if (!inToday) {
-            const updated = this.allTasksWithDeleted.value.find(matches);
-            if (updated) TimesheetDB().then(db => db.updateTask(updated))
-                .catch(e => console.error('Failed to update task:', e));
-        }
 
         if (changes.client && !this.clients.value.some(c => c.name === changes.client)) {
             this.clients.value = [...this.clients.value, { name: changes.client }];
+        }
+
+        try {
+            // persistState only saves today's list: write other tasks (e.g. project-tasks, upcoming) directly
+            if (!inToday) {
+                const updated = this.allTasksWithDeleted.value.find(matches) || (upcoming && applyChanges(upcoming));
+                if (!updated) return;
+                const db = await TimesheetDB();
+                await db.updateTask(updated);
+                // Its start date has arrived, or an upcoming task lost its date: it joins today's list
+                if (isScheduledDue(updated) || (upcoming && !isFutureScheduled(updated))) {
+                    await this._addOpenTasksToToday(db, [updated.exid]);
+                }
+                if (upcoming || scheduledDate(updated)) this.upcomingTasks.value = await this._loadUpcomingTasks(db);
+                return;
+            }
+            // Rescheduled for later: off today's list, onto Upcoming
+            await this._moveFutureTasksOff();
+        } catch (e) {
+            console.error('Failed to update task:', e);
         }
     }
 

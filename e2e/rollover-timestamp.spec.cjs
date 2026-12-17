@@ -35,7 +35,7 @@ test.describe('Rollover Timestamp Preservation', () => {
 
     // Read the task back from IndexedDB and verify lastModified unchanged
     const storedTask = await page.evaluate(async () => {
-      const request = indexedDB.open('timesheet', 6);
+      const request = indexedDB.open('timesheet') // current version;
       const db = await new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -88,7 +88,7 @@ test.describe('Rollover Timestamp Preservation', () => {
 
     // Verify timestamp unchanged
     const storedTask = await page.evaluate(async () => {
-      const request = indexedDB.open('timesheet', 6);
+      const request = indexedDB.open('timesheet') // current version;
       const db = await new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -139,7 +139,7 @@ test.describe('Rollover Timestamp Preservation', () => {
 
     // But verify it still exists in DB with original timestamp
     const storedTask = await page.evaluate(async () => {
-      const request = indexedDB.open('timesheet', 6);
+      const request = indexedDB.open('timesheet') // current version;
       const db = await new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);

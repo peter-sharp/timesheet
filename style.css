@@ -1180,6 +1180,16 @@ button.gap-text:focus-visible {
   margin: 0;
 }
 
+/* Upcoming (future-scheduled) tasks: collapsed above today's list */
+.upcoming > summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+
+.day-section--upcoming {
+  margin-top: var(--space-3);
+}
+
 /* Historical entries: slightly dimmed to visually recede */
 .day-section--historical {
   opacity: 0.85;

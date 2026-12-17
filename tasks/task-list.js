@@ -22,11 +22,16 @@ import getNetIncome from "../utils/getNetIncome.js";
 import round1dp from "../utils/round1dp.js";
 import { taskProjects, projectName, parseProjectInput, projectOwners } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
+import { groupByScheduled } from "../utils/schedule.js";
 
 const template = document.createElement("template");
 template.innerHTML = /*html*/ `
 <div>
     <div data-search-results hidden></div>
+    <details class="upcoming" data-upcoming hidden>
+        <summary>Upcoming <span class="opacity50" data-upcoming-count></span></summary>
+        <div data-upcoming-days></div>
+    </details>
     <ul data-task-totals class="tasks unstyled-list stack" style="--gap: 1.6em"></ul>
     <section class="border-top-1 text-align-right">
             <span class="opacity50">estimate remaining <time-duration data-estimate-total></time-duration></span>
@@ -68,6 +73,14 @@ taskForm.innerHTML = /*html*/ `
         <div class="input-group">
             <label for="newTaskEstimate">estimate (h)</label>
             <input id="newTaskEstimate" type="number" name="estimate" step="0.1" min="0" placeholder="0.8">
+        </div>
+        <div class="input-group">
+            <label for="newTaskScheduled">scheduled</label>
+            <input id="newTaskScheduled" type="date" name="scheduled" title="Hidden from today until this date">
+        </div>
+        <div class="input-group">
+            <label for="newTaskDue">due</label>
+            <input id="newTaskDue" type="date" name="due">
         </div>
       </div>
     </details>
@@ -121,6 +134,24 @@ historicalTaskRow.innerHTML = /*html*/ `
         <span class="row task-item__time"><time-duration data-task-total></time-duration></span>
 </li>`;
 
+// Task scheduled (t:) after today: start it now or open it to reschedule
+const upcomingTaskRow = document.createElement("template");
+upcomingTaskRow.innerHTML = /*html*/ `
+<li class="task-item task-item--readonly">
+        <div class="task-item__content">
+        <p class="task-item__details opacity50">
+            <span data-task></span>
+            <span data-project></span>
+            <span data-client></span>
+        </p>
+        <p class="task-item__description" data-description></p>
+        </div>
+        <span class="task-item__actions row">
+            <button name="start" type="button" data-style="subtle"><span class="sr-only">Start today</span><svg width=16 height=16><title>play</title><use href="#icon-play"></use></svg></button>
+            <a name="details" href="#task/" class="task-item__details-link" data-style="subtle"><span class="sr-only">Edit task</span><svg width=16 height=16><title>edit task</title><use href="#icon-chevron-right"></use></svg></a>
+        </span>
+</li>`;
+
 class TaskList extends HTMLElement {
   #clients;
   #tasks;
@@ -131,6 +162,7 @@ class TaskList extends HTMLElement {
   #durationTotal;
   #historicalDays;
   #noMoreEntries;
+  #upcomingTasks;
   #filterQuery;
   #archivedSearchResults;
   #taskPastTotals;
@@ -153,6 +185,11 @@ class TaskList extends HTMLElement {
     this.#searchResultsEl = this.querySelector("[data-search-results]");
     this.historicalContainer = this.querySelector("[data-historical-tasks]");
     this.loadMoreBtn = this.querySelector("[data-load-more]");
+    this.upcomingEl = this.querySelector("[data-upcoming]");
+    this.upcomingEl.addEventListener("click", (ev) => {
+      const btn = ev.target.closest('button[name="start"]');
+      if (btn) emitEvent(this, "startTask", { exid: btn.closest("[data-exid]").dataset.exid });
+    });
 
     // Only show load-more on the main tasks page (with actions feature)
     if (this.getAttribute("features")?.includes("actions")) {
@@ -217,6 +254,12 @@ class TaskList extends HTMLElement {
             this.#historicalDays,
             this.#noMoreEntries
           );
+
+          // Upcoming (future-scheduled) tasks only on the main tasks page
+          if (this.getAttribute("features")?.includes("actions") && state.upcomingTasks) {
+            this.#upcomingTasks = state.upcomingTasks;
+            this.#unsubscribe.upcoming = effect(this.renderUpcoming.bind(this), this.#upcomingTasks);
+          }
 
           if (this.#filterQuery && this.#archivedSearchResults) {
             this.#unsubscribe.filter = effect(
@@ -388,6 +431,8 @@ class TaskList extends HTMLElement {
         const elClient = ev.target.elements.client;
         const elEstimate = ev.target.elements.estimate;
         const elProject = ev.target.elements.project;
+        const elScheduled = ev.target.elements.scheduled;
+        const elDue = ev.target.elements.due;
         const container = inputGroup.querySelector('.batch-input-container');
         const extraInputs = container
           ? Array.from(container.querySelectorAll('input[name="taskRawExtra"]'))
@@ -415,6 +460,8 @@ class TaskList extends HTMLElement {
             client: elClient.value,
             estimate: elEstimate.value,
             project: elProject.value,
+            scheduled: elScheduled.value,
+            due: elDue.value,
           });
           primaryInput.value = "";
           clearBtn.hidden = true;
@@ -424,6 +471,8 @@ class TaskList extends HTMLElement {
         elClient.value = "";
         elEstimate.value = "";
         elProject.value = "";
+        elScheduled.value = "";
+        elDue.value = "";
 
         // Close the details element
         const detailsElement = ev.target.querySelector('details');
@@ -478,6 +527,7 @@ class TaskList extends HTMLElement {
     this.#unsubscribe.state?.();
     this.#unsubscribe.tasksIndex?.();
     this.#unsubscribe.historical?.();
+    this.#unsubscribe.upcoming?.();
     this.#unsubscribe.filter?.();
     this.#unsubscribe.projectOptions?.();
     if (this._handleHashChange) {
@@ -565,6 +615,7 @@ class TaskList extends HTMLElement {
     const totalsSection = this.elTotals.nextElementSibling;
     if (totalsSection) totalsSection.hidden = isFiltering;
     if (this.historicalContainer) this.historicalContainer.hidden = isFiltering;
+    if (this.upcomingEl) this.upcomingEl.hidden = isFiltering || !(this.#upcomingTasks?.value || []).length;
     // Load-more button is only relevant on the main task page (actions feature)
     if (hasActions && this.loadMoreBtn) this.loadMoreBtn.hidden = isFiltering;
 
@@ -815,6 +866,44 @@ class TaskList extends HTMLElement {
     const elDuration = el.querySelector("[data-task-total]");
     elDuration.setAttribute("duration", hoursToMilliseconds(total) + duration);
     elDuration.dataset.state = start ? "started" : "stopped";
+  }
+
+  // Future-scheduled tasks grouped by day, soonest first
+  renderUpcoming() {
+    const tasks = this.#upcomingTasks?.value || [];
+    const filtering = !!(this.#filterQuery?.value || '').trim();
+    this.upcomingEl.hidden = filtering || !tasks.length;
+    this.upcomingEl.querySelector("[data-upcoming-count]").textContent = `(${tasks.length})`;
+    this.upcomingEl.querySelector("[data-upcoming-days]").replaceChildren(
+      ...groupByScheduled(tasks).map(({ date, tasks: dayTasks }) => {
+        const section = document.createElement("section");
+        section.className = "day-section day-section--upcoming";
+        section.dataset.date = date;
+        const header = document.createElement("h3");
+        header.className = "day-header";
+        const time = document.createElement("time");
+        time.dateTime = date;
+        // Noon avoids the date shifting across time zones
+        time.textContent = new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
+        header.append(time);
+        const ul = document.createElement("ul");
+        ul.className = "tasks unstyled-list stack";
+        ul.append(...[...dayTasks].sort(sortByTodoTxt).map((task) => {
+          const item = upcomingTaskRow.content.cloneNode(true).querySelector("li");
+          item.dataset.exid = task.exid;
+          item.querySelector("[data-task]").textContent = task.exid || "";
+          this.renderProjectLinks(item.querySelector("[data-project]"), taskProjects(task));
+          item.querySelector("[data-client]").textContent = task.client ? `client:${task.client}` : "";
+          const desc = item.querySelector("[data-description]");
+          desc.textContent = task.description || "";
+          desc.hidden = !task.description;
+          item.querySelector('[name="details"]').href = `#task/${encodeURIComponent(task.exid)}`;
+          return item;
+        }));
+        section.append(header, ul);
+        return section;
+      })
+    );
   }
 
   renderHistorical() {

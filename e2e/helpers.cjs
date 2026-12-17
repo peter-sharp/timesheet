@@ -46,7 +46,8 @@ async function addTask(page, { raw, exid = '', client = '' } = {}) {
 
 /**
  * Get all visible task items from the task list.
- * Returns array of { exid, description, client }.
+ * Returns array of { exid, description, client, projects }.
+ * Rows render todo.txt style (`client:acme`, `+proj`); the prefixes are stripped here.
  */
 async function getTaskItems(page) {
   return page.evaluate(() => {
@@ -54,7 +55,8 @@ async function getTaskItems(page) {
     return Array.from(items).map(li => ({
       exid: li.dataset.exid,
       description: li.querySelector('[data-description]')?.textContent?.trim() || '',
-      client: li.querySelector('[data-client]')?.textContent?.trim() || '',
+      client: (li.querySelector('[data-client]')?.textContent?.trim() || '').replace(/^client:/, ''),
+      projects: Array.from(li.querySelectorAll('[data-project] a')).map(a => a.textContent.trim().replace(/^\+/, '')),
     }));
   });
 }
@@ -82,7 +84,8 @@ async function addEntry(page, { task, timeStart, timeEnd, annotation = '' }) {
  */
 async function getEntryItems(page) {
   return page.evaluate(() => {
-    const sections = document.querySelectorAll('#time_entries section[data-id]');
+    // Each entry is a collapsible <details data-id>; its inputs exist while collapsed
+    const sections = document.querySelectorAll('#time_entries details[data-id]');
     return Array.from(sections).map(section => ({
       id: section.dataset.id,
       task: section.querySelector('input[name="task"]')?.value || '',
@@ -152,4 +155,14 @@ async function seedFileHandle(page, key, fileName) {
   }, { key, fileName });
 }
 
-module.exports = { clearAllData, loadApp, addTask, getTaskItems, addEntry, getEntryItems, seedIndexedDB, seedFileHandle };
+/**
+ * Expand the first timeline entry (a <details>) so its form can be used.
+ * Returns its locator.
+ */
+async function openFirstEntry(page) {
+  const entry = page.locator('#time_entries details[data-id]').first();
+  if (!(await entry.evaluate(el => el.open))) await entry.locator('summary').click();
+  return entry;
+}
+
+module.exports = { openFirstEntry, clearAllData, loadApp, addTask, getTaskItems, addEntry, getEntryItems, seedIndexedDB, seedFileHandle };
