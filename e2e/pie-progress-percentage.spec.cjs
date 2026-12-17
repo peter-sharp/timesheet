@@ -104,6 +104,7 @@ test.describe('Pie Progress Percentage', () => {
 
     // Start the task
     await page.click('[data-exid="PieTest3"] button[name="start"]');
+    const started = Date.now();
     await page.waitForTimeout(500);
 
     // Wait 1.5 seconds (should be ~41.6% of the focus interval)
@@ -131,9 +132,10 @@ test.describe('Pie Progress Percentage', () => {
       return parseFloat(pieProgress?.getAttribute('percent') || '0');
     });
 
-    // Should be around 0.83 (83%)
-    expect(percent3Sec).toBeGreaterThan(0.75);
-    expect(percent3Sec).toBeLessThan(0.95);
+    // ~3.5s since start (500ms settle + 1.5s + 1.5s) of a 3.6s interval: measure rather than assume
+    const expected3Sec = (Date.now() - started) / (0.001 * 3600000);
+    expect(percent3Sec).toBeGreaterThan(expected3Sec * 0.85);
+    expect(percent3Sec).toBeLessThan(expected3Sec * 1.05);
   });
 
   test('pie-progress percentage is 0 before starting task', async ({ page }) => {
@@ -155,13 +157,14 @@ test.describe('Pie Progress Percentage', () => {
   });
 
   test('pie-progress percentage calculation with default focus interval', async ({ page }) => {
-    // Use default focus interval (0.4 hours = 24 minutes)
+    // Use default focus interval (50 minutes, timesheetStore.js)
     await addTask(page, { raw: '#PieTest5 Default interval test' });
     await page.goto('/#tasks');
     await page.waitForTimeout(200);
 
     // Start the task
     await page.click('[data-exid="PieTest5"] button[name="start"]');
+    const started = Date.now();
     await page.waitForTimeout(500);
 
     // Wait 2 seconds
@@ -171,8 +174,8 @@ test.describe('Pie Progress Percentage', () => {
       return parseFloat(pieProgress?.getAttribute('percent') || '0');
     });
 
-    // Expected: 2000ms / (0.4 hours * 3600000 ms/hour) = 2000 / 1440000 = 0.001388...
-    const expectedPercent = 2000 / (0.4 * 3600000);
+    // Expected: ~2.5s elapsed / 50 minutes (3,000,000 ms) ≈ 0.00083
+    const expectedPercent = (Date.now() - started) / ((50 / 60) * 3600000);
 
     // Allow 20% margin
     expect(percent2Sec).toBeGreaterThan(expectedPercent * 0.8);

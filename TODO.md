@@ -2,17 +2,24 @@
 
 ## Features Implemented
 
+### ✅ Fix lost adds on reload; e2e suite brought up to date (v1.40.1)
+
+- Bug: `addTask`, `changedEntry` (timeline new/edited entry) and `fillGap` handlers await the DB (`ensureTask`, archived
+  lookup) before changing state, but `handleStateEvent` saved straight after calling them, so the save ran first and a
+  new task or entry was lost on reload. They now go through `persistAfter()`, which saves once the handler finishes.
+- E2E specs updated to current UI: entries are `<details data-id>` (`openFirstEntry` helper), rows render
+  `client:x`/`+proj` (stripped in `getTaskItems`), DB opened at its current version, focus interval default 50 min,
+  Settings route exists, multi-line batch add via paste.
+- Tests for removed UI rewritten against what replaced it: prev-tasks datalist → `past-task-search.spec.cjs`
+  (search + Add to today); per-row delete button (hidden pending relocation) → archive tests in `task-crud.spec.cjs`.
+- Possible follow-up: `index.html` `section#settings` and `settings-form`'s `form#settings` share an id.
+
 ### ✅ Date pickers for scheduled and due dates (v1.40.0)
 
 - Add form **More info** has `scheduled` and `due` date pickers (single-task add only, like exid/client); they override
   `t:`/`due:` typed in the task text. Task detail **Due** is a date picker (falls back to text for non-ISO dues).
 - Fix: `due:` typed in the add box (single and batch) was parsed but dropped; it's now kept.
 - Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
-
-### 🐛 34 e2e specs fail in this environment (found in v1.40.0, pre-existing, same set at v1.39.0)
-
-- Stale expectations, e.g. `seedIndexedDB`/specs opening DB version 6 (now 11: `VersionError`) and `getTaskItems`
-  expecting `acme` where rows render `client:acme`. Update the specs/helpers to current behaviour.
 
 ### ✅ Schedule tasks with a start date, `t:YYYY-MM-DD` (v1.39.0)
 
@@ -25,11 +32,6 @@
   by day with start/edit buttons; upcoming tasks are still written to todo.txt. Task detail has a **Scheduled** date field.
 - Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
 - Possible follow-ups: scheduled tasks on past day sections even when not worked; drag a task onto a day.
-
-### 🐛 Last task added via the form can be lost on reload (found in v1.39.0, pre-existing)
-
-- `handleAddTask` awaits the DB before adding a new task, so the `persistState()` the `addTask` switch case runs
-  first saves the list without it. Add two tasks then reload immediately: the second is gone.
 
 ### ✅ Delete projects (v1.38.0)
 

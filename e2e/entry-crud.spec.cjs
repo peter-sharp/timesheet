@@ -1,6 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
-const { loadApp, addTask, addEntry, getEntryItems } = require('./helpers.cjs');
+const { loadApp, addTask, addEntry, getEntryItems, openFirstEntry } = require('./helpers.cjs');
 
 test.describe('Time Entry CRUD', () => {
   test.beforeEach(async ({ page }) => {
@@ -35,7 +35,7 @@ test.describe('Time Entry CRUD', () => {
     await page.waitForTimeout(200);
 
     // Edit the task name on the existing entry
-    const entrySection = page.locator('#time_entries section[data-id]').first();
+    const entrySection = await openFirstEntry(page);
     const taskInput = entrySection.locator('input[name="task"]');
     await taskInput.fill('WRK');
     await taskInput.blur();
@@ -53,7 +53,7 @@ test.describe('Time Entry CRUD', () => {
     expect(entries.length).toBe(1);
 
     // Click the delete button on the entry
-    const deleteBtn = page.locator('#time_entries section[data-id] button[name="delete"]').first();
+    const deleteBtn = (await openFirstEntry(page)).locator('button[name="delete"]');
     await deleteBtn.click();
     await page.waitForTimeout(300);
 
@@ -65,7 +65,7 @@ test.describe('Time Entry CRUD', () => {
     await addEntry(page, { task: 'WRK', timeStart: '09:00', timeEnd: '10:00' });
 
     // Delete it
-    const deleteBtn = page.locator('#time_entries section[data-id] button[name="delete"]').first();
+    const deleteBtn = (await openFirstEntry(page)).locator('button[name="delete"]');
     await deleteBtn.click();
     await page.waitForTimeout(300);
 

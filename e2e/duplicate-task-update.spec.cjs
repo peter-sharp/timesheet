@@ -63,15 +63,23 @@ test.describe('Duplicate Task Update', () => {
     expect(tasks[0].exid).toBe('BATCH1');
     expect(tasks[0].projects).toEqual(['proj1']);
 
-    // Batch add including duplicate
+    // Batch add including duplicate: a multi-line paste spawns one input row per line
+    // (a single-line input can't hold a typed newline)
     const input = page.locator('task-list input[name="taskRaw"]');
-    await input.fill('#BATCH1 Updated +proj2 client:client2\n#BATCH2 New task');
+    await input.evaluate((el) => {
+      const paste = new ClipboardEvent('paste', { clipboardData: new DataTransfer() });
+      paste.clipboardData.setData('text', '#BATCH1 Updated +proj2 client:client2\n#BATCH2 New task');
+      el.dispatchEvent(paste);
+    });
     await input.press('Enter');
     await page.waitForTimeout(300);
 
     // Should have 2 tasks (one updated, one new)
     tasks = await getTaskItems(page);
     expect(tasks.length).toBe(2);
+    const updated = tasks.find(t => t.exid === 'BATCH1');
+    expect(updated.description).toBe('Updated');
+    expect(updated.client).toBe('client2');
 
     const batch1 = tasks.find(t => t.exid === 'BATCH1');
     expect(batch1.projects).toEqual(['proj2']);

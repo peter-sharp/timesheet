@@ -58,15 +58,17 @@ test.describe('Task CRUD', () => {
     expect(checked).toBe(true);
   });
 
-  test('soft delete a task', async ({ page }) => {
-    await addTask(page, { raw: '#DEL1 Delete me' });
+  // Rows have no delete button (hidden until it's relocated for permanent deletion): archive takes a task off the list
+  test('archive a task', async ({ page }) => {
+    await addTask(page, { raw: '#DEL1 Archive me' });
 
     // Verify task exists
     let tasks = await getTaskItems(page);
     expect(tasks.length).toBe(1);
 
-    // Click delete button
-    await page.click('[data-exid="DEL1"] button[name="delete"]');
+    // Actions are revealed on hover
+    await page.hover('[data-exid="DEL1"]');
+    await page.click('[data-exid="DEL1"] button[name="archive"]');
     await page.waitForTimeout(200);
 
     // Verify task is gone
@@ -74,11 +76,12 @@ test.describe('Task CRUD', () => {
     expect(tasks.length).toBe(0);
   });
 
-  test('deleted task does not reappear after reload', async ({ page }) => {
+  test('archived task does not reappear after reload', async ({ page }) => {
     await addTask(page, { raw: '#DEL2 Gone forever' });
 
-    // Delete it
-    await page.click('[data-exid="DEL2"] button[name="delete"]');
+    // Archive it
+    await page.hover('[data-exid="DEL2"]');
+    await page.click('[data-exid="DEL2"] button[name="archive"]');
     await page.waitForTimeout(1000);
 
     // Reload and check

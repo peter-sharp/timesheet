@@ -112,17 +112,6 @@ test.describe('Batch Add Tasks (Phase 8)', () => {
     expect(tasks[0].client).toBe('manualclient');
   });
 
-  test('all input rows share the same datalist', async ({ page }) => {
-    const input = page.locator('task-list input[name="taskRaw"]');
-    await input.fill('#T1 Task');
-    await input.press('Control+Enter');
-    await page.waitForTimeout(200);
-
-    const extraInput = page.locator('task-list input[name="taskRawExtra"]').first();
-    const listAttr = await extraInput.getAttribute('list');
-    expect(listAttr).toBe('prev-tasks');
-  });
-
   test('extra inputs are cleared after successful submit', async ({ page }) => {
     const input = page.locator('task-list input[name="taskRaw"]');
 

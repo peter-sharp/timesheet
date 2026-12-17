@@ -659,6 +659,14 @@ customElements.define('app-context', class extends HTMLElement {
         if (this._projectsLoaded) await this.handleLoadProjects();
     }
 
+    // Handlers that await the DB before changing state (e.g. ensureTask) must be saved once they
+    // finish: persisting straight after the call would save the old state, losing the change on reload
+    persistAfter(pending) {
+        return pending
+            .then(() => this.persistState())
+            .catch(e => console.error('State update failed:', e));
+    }
+
     // Main event handler - processes all state change events
     handleStateEvent(ev) {
         const { type, ...data } = ev.detail;
@@ -672,14 +680,14 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleClearNewEntry();
                 break;
             case 'changedEntry':
-                this.handleChangedEntry(data);
-                break;
+                this.persistAfter(this.handleChangedEntry(data));
+                return;
             case 'deleteEntry':
                 this.handleDeleteEntry(data);
                 break;
             case 'fillGap':
-                this.handleFillGap(data);
-                break;
+                this.persistAfter(this.handleFillGap(data));
+                return;
             case 'startTask':
                 // Tasks off today's list (e.g. a project-task started from its project page) join it first
                 if (!this.tasks.value.some(t => String(t.exid) === String(data.exid))) {
@@ -695,8 +703,8 @@ customElements.define('app-context', class extends HTMLElement {
                 this.handleStopTask(data);
                 break;
             case 'addTask':
-                this.handleAddTask(data);
-                break;
+                this.persistAfter(this.handleAddTask(data));
+                return;
             case 'addTasks':
                 this.handleAddTasks(data);
                 break;
