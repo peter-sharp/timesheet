@@ -63,7 +63,8 @@ To change status: **long press** (hold 500 ms) or **right-click** the checkbox t
 - Next to the estimate field, shows the % of the estimate taken so far (all-time hours incl. a running timer; recalculates as you type; highlighted over 100%)
 
 #### Scheduling Tasks
-- Give a task a start date with the todo.txt threshold add-on `t:2026-12-22` (e.g. `Write report t:2026-12-22`), or the **Scheduled** date on the Edit task screen
+- Give a task a start date with the todo.txt threshold add-on `t:2026-12-22` (e.g. `Write report t:2026-12-22`), the **More info → scheduled** date picker when adding, or the **Scheduled** date on the Edit task screen
+- **More info → due** and the Edit task screen's **Due** field are date pickers too (a due date that isn't `YYYY-MM-DD`, e.g. typed in todo.txt, is shown as plain text so saving keeps it)
 - Until that day the task stays off today's list and shows under **Upcoming** (collapsed above today's tasks, grouped by day, soonest first); other todo.txt apps that support `t:` hide it too
 - From its date on it is listed today and carries over every day until completed, so one task can be worked across several days
 - Starting an upcoming task (▶ in Upcoming) starts it today: its scheduled date moves to today. Clearing the date brings it back to today's list

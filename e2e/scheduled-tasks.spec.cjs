@@ -55,4 +55,21 @@ test.describe('Scheduled tasks (t:YYYY-MM-DD)', () => {
     await expect(page.locator('[data-task-totals] li[data-exid="SCH4"]')).toHaveCount(0);
     await expect(page.locator('task-list [data-upcoming]')).toBeVisible();
   });
+
+  test('add form date pickers schedule the task and set its due date', async ({ page }) => {
+    await page.fill('task-list input[name="taskRaw"]', '#SCH5 Picked');
+    await page.click('task-list details summary');
+    await page.fill('task-list input[name="scheduled"]', dayKey(1));
+    await page.fill('task-list input[name="due"]', dayKey(6));
+    await page.click('task-list button[type="submit"]');
+
+    await expect(page.locator('[data-task-totals] li[data-exid="SCH5"]')).toHaveCount(0);
+    const upcoming = page.locator('task-list [data-upcoming]');
+    await upcoming.locator('summary').click();
+    await expect(upcoming.locator(`[data-date="${dayKey(1)}"] [data-exid="SCH5"]`)).toBeVisible();
+
+    await page.goto('/#task/SCH5');
+    await expect(page.locator('task-detail input[name="due"]')).toHaveValue(dayKey(6));
+    await expect(page.locator('task-detail input[name="scheduled"]')).toHaveValue(dayKey(1));
+  });
 });

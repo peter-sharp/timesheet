@@ -6,7 +6,7 @@ import timeLoop from "../utils/timeLoop.js";
 import calcDuration from "../utils/calcDuration.js";
 import { taskEstimate } from "../utils/estimate.js";
 import { projectInputValue, projectTaskTag } from "../utils/projects.js";
-import { scheduledDate } from "../utils/schedule.js";
+import { scheduledDate, isIsoDate } from "../utils/schedule.js";
 
 // Drill-down screen for editing a task's properties. Routed via #task/<exid>
 const ROUTE = "#task/";
@@ -55,7 +55,7 @@ template.innerHTML = /*html*/ `
             </div>
             <div class="input-group">
                 <label for="taskDetailDue">Due</label>
-                <input id="taskDetailDue" type="text" name="due" placeholder="YYYY-MM-DD">
+                <input id="taskDetailDue" type="date" name="due">
             </div>
         </div>
         <div class="row">
@@ -218,6 +218,8 @@ class TaskDetail extends HTMLElement {
     if (!navigated && this.#renderedExid === exid) return;
     this.#renderedExid = exid;
     this.querySelector("[data-exid]").textContent = exid;
+    // A due date picker can't hold a non-ISO due (e.g. typed in todo.txt): fall back to text so saving keeps it
+    this.#form.elements.due.type = !task.due || isIsoDate(task.due) ? "date" : "text";
     for (const name of FIELDS) {
       this.#form.elements[name].value = name === "project" ? projectInputValue(task)
         : name === "scheduled" ? scheduledDate(task) : task[name] || "";

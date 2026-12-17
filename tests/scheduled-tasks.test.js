@@ -214,3 +214,47 @@ TestRunner.test('schedule: task detail shows and saves the scheduled date', asyn
   detail.remove();
   window.location.hash = '';
 });
+
+TestRunner.test('schedule: add form date pickers set scheduled and due', async () => {
+  const db = await seed();
+  const form = document.querySelector('task-list[features="add"] form[data-new-task]');
+  form.elements.taskRaw.value = 'Picked dates #SPICK';
+  form.elements.scheduled.value = dayKey(2);
+  form.elements.due.value = dayKey(9);
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await wait(200);
+
+  const [stored] = await db.getTasksByExids(['SPICK']);
+  TestRunner.assertEquals(stored?.scheduled, dayKey(2), 'scheduled from picker');
+  TestRunner.assertEquals(stored?.due, dayKey(9), 'due from picker');
+  TestRunner.assert(upcoming('SPICK') && !listed('SPICK'), 'future pick goes to upcoming');
+  TestRunner.assertEquals(form.elements.scheduled.value + form.elements.due.value, '', 'pickers cleared after add');
+});
+
+TestRunner.test('schedule: due: typed in the add box is kept', async () => {
+  await seed();
+  dispatch({ type: 'addTask', raw: `Typed due #SDUE due:${dayKey(5)}` });
+  await wait(200);
+  const added = appContext.tasks.value.find(t => t.exid === 'SDUE');
+  TestRunner.assertEquals(added?.due, dayKey(5), 'due kept');
+  TestRunner.assertEquals(added?.description, 'Typed due', 'due removed from description');
+});
+
+TestRunner.test('schedule: task detail due picker; non-ISO due stays editable as text', async () => {
+  await import('../tasks/task-detail.js');
+  await seed([task('SDD1', { lastModified: new Date(), due: '2026-12-30' }), task('SDD2', { lastModified: new Date(), due: 'friday' })]);
+  await appContext._reloadTodayData();
+  const detail = document.createElement('task-detail');
+  appContext.append(detail);
+  const open = async exid => { window.location.hash = `#task/${exid}`; window.dispatchEvent(new Event('hashchange')); await wait(); };
+  const form = detail.querySelector('form');
+
+  await open('SDD1');
+  TestRunner.assertEquals(form.elements.due.type, 'date', 'date picker for ISO due');
+  TestRunner.assertEquals(form.elements.due.value, '2026-12-30', 'due shown');
+  await open('SDD2');
+  TestRunner.assertEquals(form.elements.due.type, 'text', 'text field keeps non-ISO due');
+  TestRunner.assertEquals(form.elements.due.value, 'friday', 'non-ISO due shown');
+  detail.remove();
+  window.location.hash = '';
+});

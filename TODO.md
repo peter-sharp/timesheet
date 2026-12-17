@@ -2,6 +2,18 @@
 
 ## Features Implemented
 
+### ✅ Date pickers for scheduled and due dates (v1.40.0)
+
+- Add form **More info** has `scheduled` and `due` date pickers (single-task add only, like exid/client); they override
+  `t:`/`due:` typed in the task text. Task detail **Due** is a date picker (falls back to text for non-ISO dues).
+- Fix: `due:` typed in the add box (single and batch) was parsed but dropped; it's now kept.
+- Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
+
+### 🐛 34 e2e specs fail in this environment (found in v1.40.0, pre-existing, same set at v1.39.0)
+
+- Stale expectations, e.g. `seedIndexedDB`/specs opening DB version 6 (now 11: `VersionError`) and `getTaskItems`
+  expecting `acme` where rows render `client:acme`. Update the specs/helpers to current behaviour.
+
 ### ✅ Schedule tasks with a start date, `t:YYYY-MM-DD` (v1.39.0)
 
 - todo.txt threshold add-on `t:` round-trips as `task.scheduled` (`utils/schedule.js`; legacy `metadata.t` is still read).

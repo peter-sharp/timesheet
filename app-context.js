@@ -15,7 +15,7 @@ const FILE_POLL_MS = 5000;
 // Unfinished tasks carry over while they have time logged within this many previous days with entries
 const CARRY_OVER_DAYS = 3;
 import { isEstimateMet } from './utils/estimate.js';
-import { dateKey, scheduledDate, isFutureScheduled, isScheduledDue, withSchedule, scheduleOn, startedToday } from './utils/schedule.js';
+import { dateKey, isIsoDate, scheduledDate, isFutureScheduled, isScheduledDue, withSchedule, scheduleOn, startedToday } from './utils/schedule.js';
 import { buildProjects, taskProjects, extractProjects, parseProjectInput, isProjectTask, markProjectTask, projectName, projectOwners, projectTaskTag } from './utils/projects.js';
 
 // Pure function: calculate gaps between entries
@@ -983,7 +983,8 @@ customElements.define('app-context', class extends HTMLElement {
         this.recalculateTotals();
     }
 
-    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject }) {
+    // scheduled/due come from the add form's date pickers and override t:/due: typed in the raw text
+    async handleAddTask({ raw, exid: providedExid, client: providedClient, estimate: providedEstimate, project: providedProject, scheduled: providedScheduled, due: providedDue }) {
         // Extract todo.txt priority notation e.g. "(A) task description"
         const priorityMatch = (raw || '').match(/^\(([A-Z])\)\s*/);
         const inputPriority = priorityMatch ? priorityMatch[1] : undefined;
@@ -1000,6 +1001,7 @@ customElements.define('app-context', class extends HTMLElement {
         const taskExid = String(providedExid || exid || Date.now());
         const taskClient = providedClient || client;
         const taskEstimate = String(providedEstimate || estimate || '');
+        const taskDue = String(providedDue || due || '').trim();
 
         // Extract any additional key:value metadata and clean description
         const metadata = {};
@@ -1024,6 +1026,9 @@ customElements.define('app-context', class extends HTMLElement {
         // Clean up description (remove extra spaces)
         cleanDescription = cleanDescription.trim().replace(/\s+/g, ' ');
 
+        // Picked start date wins over typed t: (withSchedule moves it to task.scheduled)
+        if (isIsoDate(providedScheduled)) metadata.t = providedScheduled;
+
         // Check if task with this exid already exists
         const existingTaskIndex = this.tasks.value.findIndex(t => t.exid === taskExid);
 
@@ -1037,6 +1042,7 @@ customElements.define('app-context', class extends HTMLElement {
                         projects: projects.length ? projects : taskProjects(task),
                         context: context || task.context,
                         estimate: taskEstimate || task.estimate || '',
+                        due: taskDue || task.due || '',
                         description: cleanDescription || task.description,
                         ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                         ...(Object.keys(metadata).length > 0 ? { metadata: { ...task.metadata, ...metadata } } : {}),
@@ -1069,6 +1075,7 @@ customElements.define('app-context', class extends HTMLElement {
                     projects: projects.length ? projects : taskProjects(archivedTask),
                     context: context || archivedTask.context,
                     estimate: taskEstimate || archivedTask.estimate || '',
+                    due: taskDue || archivedTask.due || '',
                     description: cleanDescription || archivedTask.description,
                     ...(Object.keys(metadata).length > 0 ? { metadata: { ...archivedTask.metadata, ...metadata } } : {}),
                     lastModified: new Date()
@@ -1083,6 +1090,7 @@ customElements.define('app-context', class extends HTMLElement {
                     projects,
                     context: context || '',
                     estimate: taskEstimate,
+                    due: taskDue,
                     description: cleanDescription,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
@@ -1164,6 +1172,7 @@ customElements.define('app-context', class extends HTMLElement {
                     projects: projects.length ? projects : taskProjects(existingTask),
                     context: context || existingTask.context,
                     estimate: estimate || existingTask.estimate || '',
+                    due: due || existingTask.due || '',
                     description: cleanDescription || existingTask.description,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata: { ...existingTask.metadata, ...metadata } } : {}),
@@ -1177,6 +1186,7 @@ customElements.define('app-context', class extends HTMLElement {
                     projects,
                     context: context || '',
                     estimate: estimate || '',
+                    due: due || '',
                     description: cleanDescription,
                     ...(inputPriority !== undefined ? { priority: inputPriority } : {}),
                     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),

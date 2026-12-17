@@ -74,6 +74,14 @@ taskForm.innerHTML = /*html*/ `
             <label for="newTaskEstimate">estimate (h)</label>
             <input id="newTaskEstimate" type="number" name="estimate" step="0.1" min="0" placeholder="0.8">
         </div>
+        <div class="input-group">
+            <label for="newTaskScheduled">scheduled</label>
+            <input id="newTaskScheduled" type="date" name="scheduled" title="Hidden from today until this date">
+        </div>
+        <div class="input-group">
+            <label for="newTaskDue">due</label>
+            <input id="newTaskDue" type="date" name="due">
+        </div>
       </div>
     </details>
 </form>`;
@@ -423,6 +431,8 @@ class TaskList extends HTMLElement {
         const elClient = ev.target.elements.client;
         const elEstimate = ev.target.elements.estimate;
         const elProject = ev.target.elements.project;
+        const elScheduled = ev.target.elements.scheduled;
+        const elDue = ev.target.elements.due;
         const container = inputGroup.querySelector('.batch-input-container');
         const extraInputs = container
           ? Array.from(container.querySelectorAll('input[name="taskRawExtra"]'))
@@ -450,6 +460,8 @@ class TaskList extends HTMLElement {
             client: elClient.value,
             estimate: elEstimate.value,
             project: elProject.value,
+            scheduled: elScheduled.value,
+            due: elDue.value,
           });
           primaryInput.value = "";
           clearBtn.hidden = true;
@@ -459,6 +471,8 @@ class TaskList extends HTMLElement {
         elClient.value = "";
         elEstimate.value = "";
         elProject.value = "";
+        elScheduled.value = "";
+        elDue.value = "";
 
         // Close the details element
         const detailsElement = ev.target.querySelector('details');
