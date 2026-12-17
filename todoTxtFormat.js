@@ -1,5 +1,6 @@
 import extract from './utils/extract.js';
 import { taskProjects, extractProjects } from './utils/projects.js';
+import { scheduledDate, withSchedule } from './utils/schedule.js';
 
 const COMPLETION_RE = /^x\s+(\d{4}-\d{2}-\d{2})\s+/;
 // todo.txt priority: a single uppercase letter in parentheses at the start of an incomplete task
@@ -25,6 +26,9 @@ export function taskToLine(task) {
     if (task.context) parts.push(`@${task.context}`);
     if (task.client) parts.push(`client:${task.client}`);
     if (task.due) parts.push(`due:${task.due}`);
+    // Scheduled start date (todo.txt threshold convention: hidden until this day)
+    const scheduled = scheduledDate(task);
+    if (scheduled) parts.push(`t:${scheduled}`);
     if (task.estimate) parts.push(`estimate:${task.estimate}`);
     // Append full-precision creation datetime for roundtrip fidelity
     if (task.creationDate) {
@@ -34,7 +38,7 @@ export function taskToLine(task) {
     // Add any additional metadata
     if (task.metadata && typeof task.metadata === 'object') {
         Object.entries(task.metadata).forEach(([key, value]) => {
-            if (value) parts.push(`${key}:${value}`);
+            if (value && !(key === 't' && scheduled)) parts.push(`${key}:${value}`);
         });
     }
     const line = parts.join(' ');
@@ -110,7 +114,7 @@ export function lineToTask(line) {
         delete metadata.creationDate;
     }
 
-    const task = {
+    const task = withSchedule({
         exid: exid || undefined,
         description: cleanDescription.trim().replace(/\s+/g, ' '),
         projects,
@@ -121,13 +125,11 @@ export function lineToTask(line) {
         complete,
         completedDate,
         priority,
-        creationDate
-    };
-
-    // Only add metadata field if there are additional metadata entries
-    if (Object.keys(metadata).length > 0) {
-        task.metadata = metadata;
-    }
+        creationDate,
+        scheduled: '',
+        // Only add metadata field if there are additional metadata entries
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {})
+    });
 
     return task;
 }

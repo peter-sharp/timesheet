@@ -67,6 +67,7 @@ const assets = [
   "./utils/reduce.js",
   "./utils/reduceDuration.js",
   "./utils/round1dp.js",
+  "./utils/schedule.js",
   "./utils/shallowClone.js",
   "./utils/sortByMostRecentEntry.js",
   "./utils/sortByTodoTxt.js",

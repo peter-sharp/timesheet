@@ -2,6 +2,23 @@
 
 ## Features Implemented
 
+### ✅ Schedule tasks with a start date, `t:YYYY-MM-DD` (v1.39.0)
+
+- todo.txt threshold add-on `t:` round-trips as `task.scheduled` (`utils/schedule.js`; legacy `metadata.t` is still read).
+- A task scheduled after today stays off today's list (`getTasksModifiedToday`, `_addOpenTasksToToday` and so
+  carry-over / open todo.txt lines skip it; `_moveFutureTasksOff` takes it off after add, edit or inbound sync).
+- On load and day rollover `_addScheduledTasksToToday` lists open tasks whose date has arrived; they carry over until
+  complete. Starting a future task (or logging time on it) moves its date to today.
+- `upcomingTasks` signal (from `getScheduledTasks`) feeds a collapsed **Upcoming** section on the tasks page, grouped
+  by day with start/edit buttons; upcoming tasks are still written to todo.txt. Task detail has a **Scheduled** date field.
+- Tests: `tests/scheduled-tasks.test.js`, `e2e/scheduled-tasks.spec.cjs`.
+- Possible follow-ups: scheduled tasks on past day sections even when not worked; drag a task onto a day.
+
+### 🐛 Last task added via the form can be lost on reload (found in v1.39.0, pre-existing)
+
+- `handleAddTask` awaits the DB before adding a new task, so the `persistState()` the `addTask` switch case runs
+  first saves the list without it. Add two tasks then reload immediately: the second is gone.
+
 ### ✅ Delete projects (v1.38.0)
 
 **Delete project** button on the project page (native `confirm()`, then back to `#projects`).
@@ -176,7 +193,7 @@ Archiving bumped `lastModified` to today, so `searchArchivedTasks` hid it. Archi
 - Every open (not completed/deleted/archived) task in a linked todo.txt is listed today on each sync, however long
   since it was last worked on (`_includeFileTasks` in `app-context.js`). Touches `lastModified` so it stays on reload.
 - Replaces the v1.18.0 rollover guard for open todo.txt lines; remove a line from todo.txt to drop the task.
-- Shares `_addOpenTasksToToday` with carry-over. Possible follow-up: `t:`/`due:` markers for scheduling ahead.
+- Shares `_addOpenTasksToToday` with carry-over. `t:` scheduling added in v1.39.0.
 
 ### ✅ Carry-over keeps tasks for 3 worked days (v1.21.1)
 
@@ -188,7 +205,7 @@ Archiving bumped `lastModified` to today, so `searchArchivedTasks` hid it. Archi
 - On load and day rollover, `app-context.js` `_carryOverPreviousDayTasks` lists tasks with entries on the most recent
   previous day with entries (`getPreviousDayWithEntries`, so weekends/gaps are skipped), excluding complete/archived.
 - Touches `lastModified` so they stay on reload and are written to todo.txt like any listed task.
-- Possible follow-up: settings toggle to disable; todo.txt `t:`/`due:` marker to pull in tasks explicitly.
+- Possible follow-up: settings toggle to disable; todo.txt `t:` start date added in v1.39.0.
 
 ### ✅ Remaining estimate at the bottom of the task list (v1.20.0)
 

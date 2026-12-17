@@ -6,6 +6,7 @@ import timeLoop from "../utils/timeLoop.js";
 import calcDuration from "../utils/calcDuration.js";
 import { taskEstimate } from "../utils/estimate.js";
 import { projectInputValue, projectTaskTag } from "../utils/projects.js";
+import { scheduledDate } from "../utils/schedule.js";
 
 // Drill-down screen for editing a task's properties. Routed via #task/<exid>
 const ROUTE = "#task/";
@@ -48,9 +49,16 @@ template.innerHTML = /*html*/ `
         </div>
         <div class="row">
             <div class="input-group">
+                <label for="taskDetailScheduled">Scheduled</label>
+                <input id="taskDetailScheduled" type="date" name="scheduled" aria-describedby="taskDetailScheduledHint">
+                <small id="taskDetailScheduledHint" class="opacity50">Hidden from today until this date</small>
+            </div>
+            <div class="input-group">
                 <label for="taskDetailDue">Due</label>
                 <input id="taskDetailDue" type="text" name="due" placeholder="YYYY-MM-DD">
             </div>
+        </div>
+        <div class="row">
             <div class="input-group">
                 <label for="taskDetailEstimate">Estimate (h)</label>
                 <div class="row">
@@ -66,7 +74,7 @@ template.innerHTML = /*html*/ `
     </form>
 </div>`;
 
-const FIELDS = ["description", "project", "context", "client", "priority", "due", "estimate"];
+const FIELDS = ["description", "project", "context", "client", "priority", "scheduled", "due", "estimate"];
 
 const exidFromHash = (hash) =>
   hash.startsWith(ROUTE) ? decodeURIComponent(hash.slice(ROUTE.length)) : "";
@@ -211,7 +219,8 @@ class TaskDetail extends HTMLElement {
     this.#renderedExid = exid;
     this.querySelector("[data-exid]").textContent = exid;
     for (const name of FIELDS) {
-      this.#form.elements[name].value = name === "project" ? projectInputValue(task) : task[name] || "";
+      this.#form.elements[name].value = name === "project" ? projectInputValue(task)
+        : name === "scheduled" ? scheduledDate(task) : task[name] || "";
     }
     this.renderTiming();
   }

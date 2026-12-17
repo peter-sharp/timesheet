@@ -3,7 +3,7 @@ import { taskToLine, tasksToTodoTxt, tasksToDoneTxt, parseTodoTxt } from './todo
 
 // Fields owned by the file; time-tracking fields (total, entries, status...) stay app-owned
 const FILE_FIELDS = ['description', 'projects', 'client', 'context', 'complete', 'completedDate',
-    'due', 'estimate', 'priority', 'creationDate', 'metadata'];
+    'due', 'scheduled', 'estimate', 'priority', 'creationDate', 'metadata'];
 
 // lastModified of each file as last read or written, keyed by file key
 const _lastSeen = new Map();

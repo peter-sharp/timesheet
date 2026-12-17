@@ -1,4 +1,5 @@
 import { taskProjects, projectName } from "./utils/projects.js";
+import { scheduledDate, isFutureScheduled, isOpen } from "./utils/schedule.js";
 /**
  * TimesheetDB - A modular IndexedDB implementation for timesheet management
  * 
@@ -421,7 +422,8 @@ TimesheetDB.modules.push(function tasksDb() {
             tomorrow.setDate(tomorrow.getDate() + 1);
 
             for await (const task of awaitCursor(objectStore.openCursor())) {
-                if (!task.deleted && !task.archived &&
+                // Tasks scheduled after today stay off today's list even when edited today
+                if (!task.deleted && !task.archived && !isFutureScheduled(task) &&
                     task.lastModified &&
                     task.lastModified >= today &&
                     task.lastModified < tomorrow) {
@@ -531,6 +533,17 @@ TimesheetDB.modules.push(function tasksDb() {
             return tasks;
         }
 
+        // Open (not complete/archived/deleted) tasks with a scheduled start date (t:YYYY-MM-DD)
+        async function getScheduledTasks() {
+            const transaction = db.transaction(["tasks"], "readonly");
+            const objectStore = transaction.objectStore("tasks");
+            const tasks = [];
+            for await (const task of awaitCursor(objectStore.openCursor())) {
+                if (isOpen(task) && scheduledDate(task)) tasks.push(task);
+            }
+            return tasks;
+        }
+
         const isExidOnly = task => !taskProjects(task).length && !['description', 'context', 'client']
             .some(field => String(task[field] ?? '').trim());
 
@@ -583,6 +596,7 @@ TimesheetDB.modules.push(function tasksDb() {
             getAllTasksIncludingDeleted,
             getTasksByExids,
             getTasksModifiedInRange,
+            getScheduledTasks,
             searchArchivedTasks
         }
     }
