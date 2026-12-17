@@ -2,6 +2,15 @@
 
 ## Features Implemented
 
+### ✅ Delete projects (v1.38.0)
+
+**Delete project** button on the project page (native `confirm()`, then back to `#projects`).
+- `deleteProject` event → `handleDeleteProject` in `app-context.js`: removes the `+tag` from every task
+  (members, archived members; sub-project project-tasks lose their parent tag, so they become top-level),
+  drops duplicate `project:<tag>` claims, soft-deletes the owning project-task (entries kept) and stops its timer.
+- Tests: `tests/project-delete.test.js`. E2E pending: delete from the page and land on the projects list.
+- Possible follow-up: undo / restore a deleted project.
+
 ### ✅ A second open tab no longer reverts todo.txt edits (v1.37.1)
 
 **Problem:** edits made in todo.txt showed up, then silently reverted. With the app open in two tabs/windows
