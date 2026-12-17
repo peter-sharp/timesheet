@@ -716,6 +716,9 @@ customElements.define('app-context', class extends HTMLElement {
             case 'updateProject':
                 this.handleUpdateProject(data);
                 return; // persists itself
+            case 'deleteProject':
+                this.handleDeleteProject(data);
+                return; // persists itself
             case 'linkProjectTask':
                 this.handleLinkProjectTask(data);
                 return; // persists itself
@@ -1577,6 +1580,43 @@ customElements.define('app-context', class extends HTMLElement {
             await this.handleLoadProjects();
         } catch (e) {
             console.error('Failed to update project:', e);
+        }
+    }
+
+    // Deletes a project: its +tag comes off every task (members stay; sub-projects become top-level),
+    // its project-task is soft-deleted (time entries kept) and other claims on the tag are dropped
+    async handleDeleteProject({ tag } = {}) {
+        const target = String(tag ?? '').trim();
+        if (!target) return;
+        try {
+            const db = await TimesheetDB();
+            const { today, all } = await this.knownTasks(db);
+            const owner = projectOwners(all)[target];
+            const ownerExid = owner ? String(owner.exid) : null;
+            await this.changeTasks(
+                t => String(t.exid) !== ownerExid && (taskProjects(t).includes(target) || projectTaskTag(t) === target),
+                ({ metadata, ...t }) => {
+                    const { project, ...rest } = metadata || {};
+                    return {
+                        ...t,
+                        projects: taskProjects(t).filter(p => p !== target),
+                        ...(metadata ? { metadata: project === target ? rest : metadata } : {})
+                    };
+                });
+            if (ownerExid) {
+                if (this.newEntry.value.task === ownerExid) this.handleStopTask({ exid: ownerExid });
+                if (today.has(ownerExid)) {
+                    this.handleDeleteTask({ exid: ownerExid });
+                } else {
+                    await db.deleteTask(ownerExid);
+                    this.allTasksWithDeleted.value = this.allTasksWithDeleted.value.map(t =>
+                        String(t.exid) === ownerExid ? { ...t, deleted: true } : t);
+                }
+            }
+            await this.persistState();
+            await this.handleLoadProjects();
+        } catch (e) {
+            console.error('Failed to delete project:', e);
         }
     }
 

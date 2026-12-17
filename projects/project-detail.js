@@ -27,6 +27,7 @@ template.innerHTML = /*html*/`
                 <input id="projectDetailDue" name="due" type="date">
             </div>
             <button type="submit">Save</button>
+            <button name="deleteProject" type="button">Delete project</button>
         </form>
         <p class="project-detail__error margin-0" data-error role="alert" hidden></p>
         <dl class="stats-goals">
@@ -136,6 +137,14 @@ customElements.define('project-detail', class extends HTMLElement {
             if (!tag || !Object.keys(changes).length) return;
             if ('name' in changes) this.#pendingTag = changes.name.replace(/^\+/, '').replace(/\s+/g, '_');
             emitEvent(this, 'updateProject', { tag, ...changes });
+        });
+        editForm.querySelector('button[name="deleteProject"]').addEventListener('click', () => {
+            const tag = tagFromHash(window.location.hash);
+            if (!tag) return;
+            const msg = `Delete project "${projectName(tag)}"? Its tasks are kept without the project tag; sub-projects move to the top level.`;
+            if (!window.confirm(msg)) return;
+            emitEvent(this, 'deleteProject', { tag });
+            window.location.hash = '#projects';
         });
         const addForm = this.querySelector('form[data-add-task]');
         addForm.addEventListener('submit', (ev) => {
