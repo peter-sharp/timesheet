@@ -4,6 +4,7 @@ import "./time-duration.js";
 import "./hash-router.js";
 import "./hash-nav.js";
 import "./current-task.js";
+import "./components/focus-snow.js";
 import "./tasks/task-list.js";
 import "./tasks/task-detail.js";
 import "./pie-progress.js";
@@ -20,7 +21,7 @@ import { offsetHue, hexToHsla } from "./utils/colorUtils.js";
 import store from "./timesheetStore.js";
 import { effect } from "./utils/Signal.js";
 
-const APP_VERSION = "1.40.1";
+const APP_VERSION = "1.41.0";
 
 (async () => {
     // Register service worker

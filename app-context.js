@@ -119,6 +119,8 @@ customElements.define('app-context', class extends HTMLElement {
     monthlyStats = signal(null)
     monthlyTrend = signal([])
     filterQuery = signal('')
+    // Add form "More info" values narrowing the search: { exid, project, client, estimate, scheduled, due }
+    filterFields = signal({})
     archivedSearchResults = signal([])
     // Hours per task from entries NOT in the in-memory `entries` (i.e. previous days),
     // used with today's totals to compare all-time task time against its estimate
@@ -161,6 +163,7 @@ customElements.define('app-context', class extends HTMLElement {
         monthlyStats: this.monthlyStats,
         monthlyTrend: this.monthlyTrend,
         filterQuery: this.filterQuery,
+        filterFields: this.filterFields,
         archivedSearchResults: this.archivedSearchResults,
         taskPastTotals: this.taskPastTotals,
         projects: this.projects,
@@ -1262,14 +1265,17 @@ customElements.define('app-context', class extends HTMLElement {
         await db.archiveTask(exid);
     }
 
-    async handleFilterTasks({ query }) {
+    async handleFilterTasks({ query, fields = {} }) {
+        this.filterFields.value = fields;
         this.filterQuery.value = query || '';
         if (!query?.trim()) {
             this.archivedSearchResults.value = [];
             return;
         }
         const db = await TimesheetDB();
-        this.archivedSearchResults.value = await db.searchArchivedTasks(query.trim(), 20);
+        const results = await db.searchArchivedTasks(query.trim(), 20, fields);
+        // A newer search (or a cleared one) may have started meanwhile
+        if (this.filterQuery.value === query && this.filterFields.value === fields) this.archivedSearchResults.value = results;
     }
 
     async handleAddArchivedToToday({ exid }) {

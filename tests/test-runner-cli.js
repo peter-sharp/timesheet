@@ -113,6 +113,8 @@ async function runTests() {
     await import('./project-edit.test.js');
     await import('./project-delete.test.js');
     await import('./scheduled-tasks.test.js');
+    await import('./search-fields.test.js');
+    await import('./focus-snow.test.js');
 
     // Wait a bit for tests to register and async operations to complete
     await new Promise(resolve => setTimeout(resolve, 200));

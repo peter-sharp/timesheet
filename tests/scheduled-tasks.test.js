@@ -43,12 +43,12 @@ TestRunner.test('schedule: t: round-trips through todo.txt as task.scheduled', (
   TestRunner.assertEquals(lineToTask('#S3 Bad t:soon').metadata?.t, 'soon', 'non-date t: stays as plain metadata');
 });
 
-TestRunner.test('schedule: groupByScheduled groups by date, soonest first', () => {
+TestRunner.test('schedule: groupByScheduled groups by date, furthest first', () => {
   const groups = groupByScheduled([
     { exid: 'a', scheduled: '2026-12-22' }, { exid: 'b', scheduled: '2026-12-18' }, { exid: 'c', scheduled: '2026-12-22' }
   ]);
-  TestRunner.assertEquals(groups.map(g => g.date).join(), '2026-12-18,2026-12-22', 'dates sorted');
-  TestRunner.assertEquals(groups[1].tasks.length, 2, 'same-day tasks grouped');
+  TestRunner.assertEquals(groups.map(g => g.date).join(), '2026-12-22,2026-12-18', 'dates sorted');
+  TestRunner.assertEquals(groups[0].tasks.length, 2, 'same-day tasks grouped');
 });
 
 TestRunner.test('schedule: future task stays off today, due and overdue tasks carry over until complete', async () => {
@@ -183,7 +183,7 @@ TestRunner.test('schedule: task list shows upcoming tasks grouped by day and sta
   const upcomingEl = list.querySelector('[data-upcoming]');
   TestRunner.assert(!upcomingEl.hidden, 'upcoming section shown');
   const days = [...upcomingEl.querySelectorAll('[data-date]')].map(s => s.dataset.date);
-  TestRunner.assertEquals(days.join(), `${dayKey(1)},${dayKey(3)}`, 'one section per day, soonest first');
+  TestRunner.assertEquals(days.join(), `${dayKey(3)},${dayKey(1)}`, 'one section per day, furthest first');
   TestRunner.assert(!list.querySelector('[data-task-totals] [data-exid="SUI2"]'), 'not in today\'s list');
 
   upcomingEl.querySelector('[data-exid="SUI2"] button[name="start"]').click();

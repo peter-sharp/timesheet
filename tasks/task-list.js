@@ -23,6 +23,7 @@ import round1dp from "../utils/round1dp.js";
 import { taskProjects, projectName, parseProjectInput, projectOwners } from "../utils/projects.js";
 import { remainingEstimate } from "../utils/estimate.js";
 import { groupByScheduled } from "../utils/schedule.js";
+import { matchesTask, SEARCH_FIELDS } from "../utils/taskSearch.js";
 
 const template = document.createElement("template");
 template.innerHTML = /*html*/ `
@@ -164,6 +165,7 @@ class TaskList extends HTMLElement {
   #noMoreEntries;
   #upcomingTasks;
   #filterQuery;
+  #filterFields;
   #archivedSearchResults;
   #taskPastTotals;
   #projectTags;
@@ -214,6 +216,7 @@ class TaskList extends HTMLElement {
           this.#newEntry = state.newEntry;
           this.#durationTotal = state.durationTotal;
           this.#filterQuery = state.filterQuery;
+          this.#filterFields = state.filterFields;
           this.#archivedSearchResults = state.archivedSearchResults;
           this.#taskPastTotals = state.taskPastTotals;
           this.#projectTags = state.projectTags;
@@ -265,6 +268,7 @@ class TaskList extends HTMLElement {
             this.#unsubscribe.filter = effect(
               this.renderFilterResults.bind(this),
               this.#filterQuery,
+              this.#filterFields,
               this.#archivedSearchResults,
               this.#tasks,
               this.#projectTags
@@ -366,7 +370,12 @@ class TaskList extends HTMLElement {
         const inBatchMode = !!inputGroup.querySelector('.batch-input-container');
         if (inBatchMode) return;
         clearBtn.hidden = !primaryInput.value;
-        emitEvent(that, 'filterTasks', { query: primaryInput.value });
+        this.emitSearch();
+      });
+
+      // "More info" fields narrow the current search
+      this.newTaskForm.addEventListener('input', (ev) => {
+        if (SEARCH_FIELDS.includes(ev.target.name)) this.refineSearch();
       });
 
       // Escape clears filter
@@ -569,6 +578,20 @@ class TaskList extends HTMLElement {
     field.value = next.length > 1 ? next.map((t) => `+${t}`).join(" ") : next[0];
     const details = this.newTaskForm.querySelector("details");
     if (details) details.open = true;
+    this.refineSearch();
+  }
+
+  emitSearch() {
+    const { elements } = this.newTaskForm;
+    emitEvent(this, "filterTasks", {
+      query: elements.taskRaw.value,
+      fields: Object.fromEntries(SEARCH_FIELDS.map((name) => [name, elements[name].value])),
+    });
+  }
+
+  // Re-runs the search with the current fields; does nothing when not searching (incl. batch mode)
+  refineSearch() {
+    if ((this.#filterQuery?.value || "").trim() && this.newTaskForm.elements.taskRaw.value.trim()) this.emitSearch();
   }
 
   // One link per +tag, each to its project page
@@ -636,11 +659,7 @@ class TaskList extends HTMLElement {
     // Filter today's tasks (project-tasks are listed under Projects instead)
     const todayMatches = tasks.filter(t => {
       if (!t || !t.exid || this.isProjectTask(t)) return false;
-      return t.description?.toLowerCase().includes(q) ||
-        String(t.exid)?.toLowerCase().includes(q) ||
-        taskProjects(t).some(p => p.toLowerCase().includes(q)) ||
-        t.context?.toLowerCase().includes(q) ||
-        t.client?.toLowerCase().includes(q);
+      return matchesTask(t, q, this.#filterFields?.value);
     });
 
     searchEl.innerHTML = '';
@@ -746,16 +765,8 @@ class TaskList extends HTMLElement {
     createBtn.type = 'button';
     createBtn.className = 'search-create-btn';
     createBtn.textContent = `+ Create "${query}" as a new task`;
-    createBtn.addEventListener('click', () => {
-      if (this.newTaskForm) {
-        const rawInput = this.newTaskForm.querySelector('input[name="taskRaw"]');
-        emitEvent(this, 'addTask', { raw: rawInput?.value || query, exid: '', client: '' });
-        if (rawInput) rawInput.value = '';
-        const clearBtn = this.newTaskForm.querySelector('.task-input-clear');
-        if (clearBtn) clearBtn.hidden = true;
-        emitEvent(this, 'filterTasks', { query: '' });
-      }
-    });
+    // Same as the form's Add button, so the "More info" fields are saved too
+    createBtn.addEventListener('click', () => this.newTaskForm?.requestSubmit());
     createRow.append(createBtn);
     searchEl.append(createRow);
   }
@@ -868,7 +879,7 @@ class TaskList extends HTMLElement {
     elDuration.dataset.state = start ? "started" : "stopped";
   }
 
-  // Future-scheduled tasks grouped by day, soonest first
+  // Future-scheduled tasks grouped by day, furthest first
   renderUpcoming() {
     const tasks = this.#upcomingTasks?.value || [];
     const filtering = !!(this.#filterQuery?.value || '').trim();

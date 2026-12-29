@@ -144,7 +144,9 @@ customElements.define('settings-form', class extends HTMLElement {
         const checkboxGroups = {};
         for (const element of form.elements) {
             if (element instanceof HTMLButtonElement || !element.name) continue;
-            if (element.type === 'checkbox') {
+            if (element.hasAttribute('data-boolean')) {
+                data[element.name] = element.checked;
+            } else if (element.type === 'checkbox') {
                 if (!checkboxGroups[element.name]) checkboxGroups[element.name] = [];
                 if (element.checked) checkboxGroups[element.name].push(Number(element.value));
             } else {
@@ -162,6 +164,9 @@ customElements.define('settings-form', class extends HTMLElement {
             if (element instanceof HTMLButtonElement || !element.name) continue;
             if (element.name === 'focusInterval') {
                 element.value = data[element.name] !== undefined ? this.hoursToDuration(data[element.name]) : '';
+            } else if (element.hasAttribute('data-boolean')) {
+                // On unless switched off
+                element.checked = data[element.name] !== false;
             } else if (element.type === 'checkbox') {
                 const arr = Array.isArray(data[element.name]) ? data[element.name] : [];
                 element.checked = arr.includes(Number(element.value));
@@ -214,6 +219,9 @@ customElements.define('settings-form', class extends HTMLElement {
                         min="0"
                         step="1"
                     />
+                </p>
+                <p>
+                    <label><input type="checkbox" name="snowEffect" data-boolean /> Snow while tracking time</label>
                 </p>
                 <fieldset>
                     <legend>Workdays</legend>
