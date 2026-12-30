@@ -2,6 +2,16 @@
 
 ## Features Implemented
 
+### ✅ Upcoming order, search fields, snow while tracking (v1.41.0)
+
+- **Upcoming** lists days furthest first (`groupByScheduled`), running down towards today.
+- Fix: search's **+ Create** ignored the **More info** fields; it now submits the add form, so both buttons behave the same.
+- **More info** fields also narrow task results (`filterFields` signal; `matchesTask` in `utils/taskSearch.js` is shared by
+  today's list and `searchArchivedTasks`). The Projects section isn't narrowed, so a second project can still be picked.
+- `<focus-snow>`: CSS-animated snow in three depth layers behind the page while a timer runs; `snowEffect` setting (on by default).
+- Tests: `tests/search-fields.test.js`, `tests/focus-snow.test.js`, `e2e/search-fields.spec.cjs`, `e2e/focus-snow.spec.cjs`.
+- Known issue: `serviceWorker.js` caches `./tasks/tasks.js`, which doesn't exist, so `cache.addAll` (and the install) fails.
+
 ### ✅ Fix lost adds on reload; e2e suite brought up to date (v1.40.1)
 
 - Bug: `addTask`, `changedEntry` (timeline new/edited entry) and `fillGap` handlers await the DB (`ensureTask`, archived

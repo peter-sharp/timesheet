@@ -35,13 +35,13 @@ export const withSchedule = (task) => {
     return { ...rest, scheduled: t, ...(Object.keys(metadata).length ? { metadata } : {}) };
 };
 
-// Upcoming tasks grouped by date, soonest first: [{ date, tasks }]
+// Upcoming tasks grouped by date, furthest first (runs down towards today): [{ date, tasks }]
 export const groupByScheduled = (tasks) => Object.entries(
     tasks.reduce((groups, task) => {
         const date = scheduledDate(task);
         return date ? { ...groups, [date]: [...(groups[date] || []), task] } : groups;
     }, {})
-).sort(([a], [b]) => a.localeCompare(b)).map(([date, tasks]) => ({ date, tasks }));
+).sort(([a], [b]) => b.localeCompare(a)).map(([date, tasks]) => ({ date, tasks }));
 
 // Sets (or with '' clears) a task's scheduled date, dropping any legacy t: metadata
 export const scheduleOn = (task, date = '') => {

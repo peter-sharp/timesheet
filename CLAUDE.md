@@ -25,8 +25,8 @@ Before or alongside implementing a feature, check whether it supersedes any exis
 
 Update the following version numbers (increment patch version for bug fixes, minor version for features):
 
-- **script.js**: Update `APP_VERSION` constant (currently "1.40.1")
-- **package.json**: Update `version` field (currently "1.40.1")
+- **script.js**: Update `APP_VERSION` constant (currently "1.41.0")
+- **package.json**: Update `version` field (currently "1.41.0")
 - **⚠️ IMPORTANT**: script.js and package.json versions **MUST match**
 - **timesheetStore.js**: Update `APP_VERSION` constant (currently "2.0") - only if storage schema changes
 
@@ -101,7 +101,7 @@ The `assets` array in serviceWorker.js should mirror the actual file structure. 
 - tasks/: task-list.js, task-status.js, tasks.js
 - timeline/: timesheet.js, gap-menu.js
 - projects/: projects-page.js, project-detail.js
-- stats/: stats.js; components/: graph-chart.js, trend-chart.js
+- stats/: stats.js; components/: graph-chart.js, trend-chart.js, focus-snow.js
 - utils/: All utility functions (Signal.js, Context.js, etc.)
 
 **Assets:**

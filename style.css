@@ -1303,3 +1303,44 @@ file-sync-status[data-attention] .file-sync-status > summary {
 .file-sync-status .popup-menu__body {
   min-width: min(22em, 80vw);
 }
+
+/* Snow behind the page while tracking time (components/focus-snow.js) */
+focus-snow {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  /* Stays visible until faded out */
+  transition: opacity 3s ease, visibility 0s 3s;
+}
+focus-snow[data-active] {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.focus-snow__flake {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #fff;
+  opacity: var(--opacity);
+  filter: blur(var(--blur));
+  animation:
+    snow-fall var(--fall-time) linear var(--delay) infinite,
+    snow-sway var(--sway-time) ease-in-out var(--delay) infinite alternate;
+  animation-play-state: paused;
+}
+focus-snow[data-active] .focus-snow__flake { animation-play-state: running; }
+/* Separate properties so fall and sway combine */
+@keyframes snow-fall { from { translate: 0 -10vh; } to { translate: 0 110vh; } }
+@keyframes snow-sway { from { transform: translateX(calc(-1 * var(--sway))); } to { transform: translateX(var(--sway)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  focus-snow { display: none; }
+}

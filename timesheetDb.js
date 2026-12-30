@@ -1,5 +1,6 @@
 import { taskProjects, projectName } from "./utils/projects.js";
 import { scheduledDate, isFutureScheduled, isOpen } from "./utils/schedule.js";
+import { matchesTask } from "./utils/taskSearch.js";
 /**
  * TimesheetDB - A modular IndexedDB implementation for timesheet management
  * 
@@ -548,9 +549,9 @@ TimesheetDB.modules.push(function tasksDb() {
             .some(field => String(task[field] ?? '').trim());
 
         // Search tasks NOT in today's list (archived/historical) matching a query string
-        async function searchArchivedTasks(query, limit = 20) {
+        // and any add form fields ({ exid, project, client, estimate, scheduled, due })
+        async function searchArchivedTasks(query, limit = 20, fields = {}) {
             if (!query) return [];
-            const q = query.toLowerCase();
             const today = new Date();
             today.setHours(0, 0, 0, 0);
             const tomorrow = new Date(today);
@@ -564,13 +565,7 @@ TimesheetDB.modules.push(function tasksDb() {
                 if (task.archived) {
                     if (isExidOnly(task)) continue;
                 } else if (task.lastModified && task.lastModified >= today && task.lastModified < tomorrow) continue;
-                const matches =
-                    task.description?.toLowerCase().includes(q) ||
-                    String(task.exid)?.toLowerCase().includes(q) ||
-                    taskProjects(task).some(p => p.toLowerCase().includes(q)) ||
-                    task.context?.toLowerCase().includes(q) ||
-                    task.client?.toLowerCase().includes(q);
-                if (matches) {
+                if (matchesTask(task, query, fields)) {
                     tasks.push(task);
                     if (tasks.length >= limit) break;
                 }
